@@ -4,7 +4,7 @@ import { usePoll } from '../hooks/usePoll'
 import { FLAG, ago, fmtTime } from '../lib/format'
 import { PageHeader, Panel, Seg, Skeleton, Warning } from '../components/ui'
 
-const GROUPS = ['Bloomberg', 'Financial Times', 'Boursorama', 'Finews', 'Reuters', 'CNBC', 'MarketWatch', 'Investing.com', 'Official']
+const GROUPS = ['Bloomberg', 'Financial Times', 'Finews', 'Reuters', 'CNBC', 'MarketWatch', 'Investing.com', 'Official']
 const TAGS: [string, string][] = [
   ['all', 'All topics'], ['markets', 'Markets'], ['central_banks', 'Central banks'], ['inflation', 'Inflation'], ['macro', 'Macro'],
   ['geopolitics', 'Geopolitics'], ['equities', 'Equities'], ['fixed_income', 'Fixed income'], ['fx', 'FX'], ['commodities', 'Commodities'],
@@ -50,7 +50,7 @@ export default function News() {
   const btn = (on: boolean) => `rounded-md border px-2.5 py-1 text-[11px] font-semibold tracking-wide ${on ? 'border-accent bg-accent/15 text-accent' : 'border-line text-mute hover:text-ink'}`
   return (
     <div className="space-y-3">
-      <PageHeader title="Market news" subtitle="Bloomberg, Financial Times, Boursorama, Finews, Reuters, CNBC, MarketWatch, Investing.com and official institutions · headlines link to the original article (no paywall bypass)"
+      <PageHeader title="Market news" subtitle="Bloomberg, Financial Times, Finews, Reuters, CNBC, MarketWatch, Investing.com and official institutions · English-language headlines only · links open the original article (no paywall bypass)"
         right={<button className="btn" onClick={refresh}>Refresh · {fmtTime(updatedAt, { seconds: true })}</button>} />
       <Panel title="Sources">
         <div className="flex flex-wrap gap-1.5 px-3.5 pb-3">
@@ -118,7 +118,7 @@ export default function News() {
           {!filtered.length && <div className="p-8 text-center text-faint">No headlines match.</div>}
         </div>
       </Panel>
-      <div className="text-2xs text-faint">Asset class, country, region, importance and potential impact are inferred automatically from headline keywords and source (calculated). Bloomberg, FT, CNBC, MarketWatch, Investing.com, FINMA and the central banks are read from their own public RSS feeds. Reuters, Boursorama and Finews do not publish an open feed, so their headlines come from Google News public search feeds (marked “via Google News”), linking to the original articles. No paywalled content is reproduced. Stories with near-identical headlines from different sources within 36 hours are grouped.</div>
+      <div className="text-2xs text-faint">Asset class, country, region, importance and potential impact are inferred automatically from headline keywords and source (calculated). Bloomberg, FT, CNBC, MarketWatch, Investing.com, FINMA and the central banks are read from their own public RSS feeds. Reuters and Finews (English edition, finews.com) do not publish an open feed, so their headlines come from Google News public search feeds (marked “via Google News”), linking to the original articles. Only English-language headlines are kept; Boursorama is not included because it publishes in French only. No paywalled content is reproduced. Stories with near-identical headlines from different sources within 36 hours are grouped.</div>
     </div>
   )
 }

@@ -93,14 +93,12 @@ FEEDS = [
     ("finma", "FINMA", "https://www.finma.ch/en/rss/news/", "regulation", 3),
     # Sources without a public RSS feed of their own: headlines + links from Google News public search feeds
     ("finews_en", "Finews", "https://news.google.com/rss/search?q=site:finews.com&hl=en-US&gl=US&ceid=US:en", "banking", 2),
-    ("finews_ch", "Finews", "https://news.google.com/rss/search?q=site:finews.ch&hl=de&gl=CH&ceid=CH:de", "banking", 2),
     ("reuters_mkts", "Reuters", "https://news.google.com/rss/search?q=site:reuters.com+markets&hl=en-US&gl=US&ceid=US:en", "markets", 3),
     ("reuters_biz", "Reuters", "https://news.google.com/rss/search?q=site:reuters.com+business+economy&hl=en-US&gl=US&ceid=US:en", "macro", 3),
-    ("boursorama", "Boursorama", "https://news.google.com/rss/search?q=site:boursorama.com&hl=fr&gl=FR&ceid=FR:fr", "markets", 2),
-    ("swiss_banking", "Swiss finance (Google News)", "https://news.google.com/rss/search?q=Swiss+bank+OR+UBS+OR+%22Julius+Baer%22+OR+%22private+banking%22+OR+SNB+OR+FINMA&hl=en-US&gl=CH&ceid=CH:en", "banking", 1),
+    ("swiss_banking", "Swiss finance (Google News)", "https://news.google.com/rss/search?q=Swiss+bank+OR+UBS+OR+%22Julius+Baer%22+OR+%22private+banking%22+OR+SNB+OR+FINMA&hl=en-US&gl=US&ceid=US:en", "banking", 1),
 ]
 
-GOOGLE_NEWS_FEEDS = {"finews_en", "finews_ch", "reuters_mkts", "reuters_biz", "boursorama", "swiss_banking"}
+GOOGLE_NEWS_FEEDS = {"finews_en", "reuters_mkts", "reuters_biz", "swiss_banking"}
 SOURCE_GROUP = {"Bloomberg": "Bloomberg", "Financial Times": "Financial Times", "Boursorama": "Boursorama", "Finews": "Finews",
                 "Reuters": "Reuters", "CNBC": "CNBC", "MarketWatch": "MarketWatch", "Investing.com": "Investing.com",
                 "Federal Reserve": "Official", "ECB": "Official", "Bank of England": "Official", "Bank of Japan": "Official",
@@ -176,6 +174,21 @@ TAG_LABEL = {"central_banks": "rates & FX", "inflation": "rates & FX", "fixed_in
              "asset_management": "asset managers", "regulation": "financials"}
 
 
+_EN = set("the a an and of to in on for with at by from is are was were has have will as after over its it this that new says amid".split())
+_FOREIGN = set("der die das und mit für ist nicht auf den dem des ein eine zu im von bei wird sich auch le la les des du et une un pour sur dans est avec au aux par que qui il elle pas plus nach über".split())
+
+
+def looks_english(text: str) -> bool:
+    """Keep the terminal in English: drop headlines that are clearly German/French."""
+    words = re.findall(r"[a-zà-ÿäöüß]+", text.lower())
+    if not words:
+        return True
+    foreign = sum(w in _FOREIGN for w in words)
+    english = sum(w in _EN for w in words)
+    accented = sum(1 for ch in text if ch in "äöüßéèêàçùâîôû")
+    return not (foreign >= 2 and foreign > english) and not (accented >= 3 and english == 0)
+
+
 def classify(title: str, summary: str, default: str, source: str, base_imp: int) -> dict:
     txt = f"{title} {summary}"
     tags = [t for t, rx in _TAG_RE if rx.search(txt)]
@@ -233,7 +246,7 @@ def parse_feed(xml_text: str, feed_id: str, source: str, default: str, base_imp:
                 source_label = source
         else:
             source_label = source
-        if not title or not link:
+        if not title or not link or not looks_english(f"{title} {summary}"):
             continue
         c = classify(title, summary, default, source, base_imp)
         if feed_id in GOOGLE_NEWS_FEEDS:
