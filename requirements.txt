@@ -1,0 +1,6 @@
+streamlit==1.67.0
+yfinance==1.8.0
+fastapi==0.165.0
+httpx==0.29.0
+websockets==17.4
+curl_cffi==0.17.0
