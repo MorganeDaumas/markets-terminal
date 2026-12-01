@@ -7,8 +7,12 @@ import type { Quote } from '../lib/types'
 import { useQuote, useQuotes } from '../store/quotes'
 import { useUI } from '../store/ui'
 import { PriceChart } from './PriceChart'
+import { FundamentalsTab, RelatedTab, TechnicalsTab, ValuationTab } from './Research'
+import { decimalsFor } from '../lib/format'
 import { Change, LivePrice, MarketState, RangeBar, Stat, StatusBadge, Warning } from './ui'
 
+type Tab = 'overview' | 'chart' | 'valuation' | 'technicals' | 'fundamentals' | 'history' | 'related'
+const TABS: { v: Tab; l: string }[] = [{ v: 'overview', l: 'OVERVIEW' }, { v: 'chart', l: 'CHART' }, { v: 'valuation', l: 'VALUATION' }, { v: 'technicals', l: 'TECHNICALS' }, { v: 'fundamentals', l: 'FUNDAMENTALS' }, { v: 'history', l: 'HISTORY' }, { v: 'related', l: 'RELATED' }]
 const isSeries = (s: string) => /^(FRED|UST|BBK|BOE|STOXX|IRS|MACRO):/.test(s)
 
 export function InstrumentDrawer() {
@@ -19,11 +23,13 @@ export function InstrumentDrawer() {
   const q = useQuote(symbol || undefined)
   const [err, setErr] = useState<string | null>(null)
   const [panel, setPanel] = useState<'none' | 'watch' | 'alert'>('none')
+  const [tab, setTab] = useState<Tab>('overview')
 
   useEffect(() => {
     if (!symbol) return
     setErr(null)
     setPanel('none')
+    setTab('overview')
     if (isSeries(symbol)) return
     const load = () => api<{ quotes: Record<string, Quote>; missing: string[] }>(`/quotes?symbols=${encodeURIComponent(symbol)}`)
       .then((d) => {
@@ -80,7 +86,13 @@ export function InstrumentDrawer() {
           {err && <Warning kind="error">{err}</Warning>}
           {q?.proxy_note && <Warning kind="info">{q.proxy_note}</Warning>}
           {q?.note && <div className="text-2xs text-faint">{q.note}</div>}
-          <PriceChart symbol={symbol} height={400} defaultRange={series ? '1y' : q?.asset_class === 'fx' || q?.asset_class === 'crypto' ? '1mo' : '1y'} quoteRef={q || undefined} />
+          <div className="flex flex-wrap gap-1 border-b border-line pb-2">
+            {TABS.filter((t) => !(series && ['technicals', 'fundamentals', 'related'].includes(t.v))).map((t) => (
+              <button key={t.v} onClick={() => setTab(t.v)} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold tracking-wider ${tab === t.v ? 'bg-accent/15 text-accent' : 'text-mute hover:bg-panel2 hover:text-ink'}`}>{t.l}</button>
+            ))}
+          </div>
+          {tab === 'overview' && (<>
+            <PriceChart symbol={symbol} height={300} compact defaultRange={series ? '1y' : q?.asset_class === 'fx' || q?.asset_class === 'crypto' ? '1mo' : '1y'} quoteRef={q || undefined} />
           {!series && q && (
             <div className="grid grid-cols-2 gap-4 rounded-xl border border-line bg-panel2/60 p-4 md:grid-cols-4">
               <Stat label="Previous close" value={fmtPrice(q, q.prev_close)} />
@@ -102,6 +114,16 @@ export function InstrumentDrawer() {
               <Stat label="Data status" value={q.status?.label || '—'} sub={q.status?.source_name || undefined} />
             </div>
           )}
+          </>)}
+          {tab === 'chart' && <PriceChart symbol={symbol} height={440} defaultRange={series ? '1y' : q?.asset_class === 'fx' || q?.asset_class === 'crypto' ? '1mo' : '1y'} quoteRef={q || undefined} />}
+          {tab === 'valuation' && <ValuationTab symbol={symbol} />}
+          {tab === 'technicals' && <TechnicalsTab symbol={symbol} digits={decimalsFor({ ...(q || {}), symbol }, q?.price ?? 0)} />}
+          {tab === 'fundamentals' && <FundamentalsTab symbol={symbol} q={q} />}
+          {tab === 'history' && (<>
+            <PriceChart symbol={symbol} height={420} defaultRange="max" quoteRef={q || undefined} />
+            <div className="text-2xs text-faint">Full available history from the provider, with major market events annotated. Series start when the source starts — nothing is extended backwards. Use the History page for long official series back to 1960.</div>
+          </>)}
+          {tab === 'related' && <RelatedTab symbol={symbol} />}
           <div className="text-2xs leading-relaxed text-faint">
             Prices from Yahoo Finance (unofficial endpoints, best-effort). Real-time / delayed status is taken from the provider's own metadata for each quote.
             Volume is unavailable for most indices and spot FX.

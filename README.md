@@ -2,6 +2,8 @@
 
 A professional financial markets terminal, served as a Streamlit app: global overview and morning briefing, equity indices, stocks, FX, fixed income, commodities, crypto, volatility, macroeconomics, economic calendar, market news, watchlists, comparison mode, alerts and a live data-source monitor.
 
+Phase 2 adds an instrument research panel (overview, chart, valuation, technicals, fundamentals, history, related markets), a historical database back to 1960 with event annotations, cross-asset analytics, an expanded news section (Finews, Reuters, Boursorama, FINMA) and the **Daily Market Intelligence** PDF report.
+
 Every figure shows its provider, timestamp and status (real-time, delayed or end-of-day). Nothing is simulated: when a source does not respond, a warning is shown instead of a value.
 
 ## How it works
@@ -22,6 +24,12 @@ Every figure shows its provider, timestamp and status (real-time, delayed or end
 - **News**: public RSS feeds (CNBC, MarketWatch, Financial Times, Bloomberg, Investing.com, Fed, ECB, BoE, BoJ, SNB)
 
 Optional free keys (`FRED_API_KEY`, `COINGECKO_API_KEY`) can be set as environment variables or Streamlit secrets.
+
+## Daily Market Intelligence
+
+- Click **GENERATE DAILY MARKET REPORT** on the Daily Market Intelligence page to build the PDF on demand.
+- The app also generates it every weekday at 07:30 Paris time while it is running.
+- The GitHub workflow `.github/workflows/daily-report.yml` generates it every weekday at 07:30 Paris time and commits it to `reports/`, so the archive persists on Streamlit Community Cloud.
 
 ## Run locally
 

@@ -13,9 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, core, db, universe as U
+from . import config, core, db, report, universe as U
 from .providers import fred, misc, official as O, yahoo
-from .services import alerts, analytics, centralbanks, feeds, macro, rates
+from .services import alerts, analytics, centralbanks, feeds, macro, rates, research
 from .services.store import hub, store
 
 # ------------------------------------------------------------------ logging
@@ -51,7 +51,8 @@ async def lifespan(app: FastAPI):
     store.extra_symbols |= _watchlist_symbols()
     tasks = [asyncio.create_task(store.core_loop()), asyncio.create_task(store.stock_loop()),
              asyncio.create_task(store.flush_ticks_loop()), asyncio.create_task(store.stream_manager_loop()),
-             asyncio.create_task(alerts.loop(feeds.calendar)), asyncio.create_task(_warmup())]
+             asyncio.create_task(alerts.loop(feeds.calendar)), asyncio.create_task(_warmup()),
+             asyncio.create_task(report.scheduler_loop())]
     log.info("Markets Terminal started on http://%s:%s", config.HOST, config.PORT)
     yield
     hub.shutdown()
@@ -692,6 +693,82 @@ async def stream(request: Request):
             hub.unsubscribe(q)
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ------------------------------------------------------------------ research (valuation, technicals, history, analytics)
+
+@app.get("/api/valuation")
+async def valuation_ep(symbol: str):
+    return await research.valuation(symbol)
+
+
+@app.get("/api/technicals")
+async def technicals_ep(symbol: str):
+    try:
+        return await research.technicals(symbol)
+    except core.ProviderError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.get("/api/related")
+async def related_ep(symbol: str):
+    return await research.related(symbol)
+
+
+@app.get("/api/futures-curve")
+async def futures_curve_ep(symbol: str):
+    if symbol not in research.CURVES:
+        raise HTTPException(400, "No futures curve configured for this symbol")
+    return await research.futures_curve(symbol)
+
+
+@app.get("/api/longhistory/catalog")
+async def longhistory_catalog():
+    return {"series": research.catalog(), "events": research.events()}
+
+
+@app.get("/api/events")
+async def events_ep():
+    return {"events": research.events()}
+
+
+@app.get("/api/analytics")
+async def analytics_ep():
+    data = await research.analytics()
+    cal = await feeds.calendar()
+    data["surprise"] = research.surprise_index(((cal.get("data") or {}).get("events")) or [])
+    return data
+
+
+# ------------------------------------------------------------------ daily market intelligence
+
+@app.get("/api/reports")
+async def reports_list():
+    return {"reports": report.archive(), "status": report.status()}
+
+
+@app.post("/api/reports/generate")
+async def reports_generate():
+    if report.STATUS["running"]:
+        return {"started": False, "running": True}
+
+    async def run():
+        try:
+            await report.generate("manual")
+        except Exception:  # noqa: BLE001 - status records the error
+            pass
+    asyncio.create_task(run())
+    await asyncio.sleep(0.2)
+    return {"started": True, "running": True}
+
+
+@app.get("/api/reports/file/{name}")
+async def reports_file(name: str, download: bool = False):
+    p = report.find(name)
+    if not p:
+        raise HTTPException(404, "report not found")
+    return FileResponse(p, media_type="application/pdf", filename=name if download else None,
+                        headers=None if download else {"Content-Disposition": f'inline; filename="{name}"'})
 
 
 # ------------------------------------------------------------------ static frontend

@@ -18,7 +18,41 @@ for _f in misc.FEEDS:
     core.provider(f"news:{_f[0]}", f"RSS – {_f[1]} ({_f[0]})", _f[2])
 
 
-async def news(limit: int = 300) -> dict:
+_STOP = set("the a an and or of to in on for with at by from as is are was be after over into amid says said new its their this that will could may more than up down".split())
+
+
+def _tokens(title: str) -> set[str]:
+    return {w for w in re.findall(r"[a-zà-ÿ0-9]+", title.lower()) if len(w) > 2 and w not in _STOP}
+
+
+def group_stories(items: list[dict], threshold: float = 0.45, window: float = 36 * 3600) -> list[dict]:
+    """Attach near-duplicate stories (same event, other sources) to the most important/earliest item."""
+    out: list[dict] = []
+    toks = []
+    for it in items:
+        t = _tokens(it["title"])
+        match = None
+        for j, (o, ot) in enumerate(zip(out, toks)):
+            if not t or not ot or o["source"] == it["source"]:
+                continue
+            if abs((o.get("ts") or 0) - (it.get("ts") or 0)) > window:
+                continue
+            inter = len(t & ot)
+            if inter >= 3 and inter / len(t | ot) >= threshold:
+                match = j
+                break
+        if match is None:
+            out.append({**it, "also": []})
+            toks.append(t)
+        else:
+            out[match]["also"].append({"source": it["source"], "title": it["title"], "link": it["link"], "ts": it.get("ts")})
+            rank = {"high": 3, "medium": 2, "low": 1}
+            if rank.get(it["importance"], 0) > rank.get(out[match]["importance"], 0):
+                out[match]["importance"] = it["importance"]
+    return out
+
+
+async def news(limit: int = 400) -> dict:
     async def fetch_all():
         results = await asyncio.gather(*(_one(f) for f in misc.FEEDS))
         items, status = [], {}
@@ -28,7 +62,7 @@ async def news(limit: int = 300) -> dict:
             else:
                 status[fid] = {"ok": True, "count": len(res)}
                 items.extend(res)
-        # de-duplicate by normalized title
+        # de-duplicate identical titles, then group stories covering the same event (title similarity)
         seen, uniq = set(), []
         for it in sorted(items, key=lambda x: x.get("ts") or 0, reverse=True):
             key = re.sub(r"[^a-z0-9]", "", it["title"].lower())[:90]
@@ -36,6 +70,7 @@ async def news(limit: int = 300) -> dict:
                 continue
             seen.add(key)
             uniq.append(it)
+        uniq = group_stories(uniq)
         if not uniq:
             raise core.ProviderError("All news feeds failed")
         return {"items": uniq[:limit], "feeds": status}

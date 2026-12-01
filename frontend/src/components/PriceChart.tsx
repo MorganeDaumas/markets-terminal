@@ -1,5 +1,5 @@
 import {
-  AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
+  AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type Time,
 } from 'lightweight-charts'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -12,7 +12,7 @@ import { Seg, Warning } from './ui'
 
 export const RANGES = [
   { v: 'intraday', l: 'Intraday' }, { v: '1d', l: '1D' }, { v: '5d', l: '5D' }, { v: '1mo', l: '1M' }, { v: '3mo', l: '3M' },
-  { v: '6mo', l: '6M' }, { v: 'ytd', l: 'YTD' }, { v: '1y', l: '1Y' }, { v: '5y', l: '5Y' }, { v: 'max', l: 'MAX' },
+  { v: '6mo', l: '6M' }, { v: 'ytd', l: 'YTD' }, { v: '1y', l: '1Y' }, { v: '5y', l: '5Y' }, { v: '10y', l: '10Y' }, { v: 'max', l: 'MAX' },
 ]
 const SERIES_RANGES = RANGES.filter((r) => !['intraday', '1d', '5d'].includes(r.v))
 type Ind = 'sma20' | 'sma50' | 'sma200' | 'ema20' | 'bb' | 'vol' | 'rsi' | 'macd'
@@ -20,6 +20,15 @@ const IND_LABEL: Record<Ind, string> = { sma20: 'SMA 20', sma50: 'SMA 50', sma20
 
 interface Candle { t: number; o: number; h: number; l: number; c: number; v?: number | null }
 interface Hist { kind: 'ohlc' | 'series'; candles?: Candle[]; points?: { t: string; v: number }[]; interval?: string; tz?: string; currency?: string; prev_close?: number; unit?: string; name?: string; source?: string; stale?: boolean }
+
+export interface HistEvent { start: string; end?: string | null; label: string; desc: string; category: string }
+let EVENTS_CACHE: Promise<HistEvent[]> | null = null
+export function loadEvents(): Promise<HistEvent[]> {
+  if (!EVENTS_CACHE) EVENTS_CACHE = api<{ events: HistEvent[] }>('/events').then((d) => d.events).catch(() => { EVENTS_CACHE = null; return [] })
+  return EVENTS_CACHE
+}
+type Mode = 'price' | 'pct' | 'base100'
+const LONG_RANGES = ['5y', '10y', 'max']
 
 const isSeriesId = (s: string) => /^(FRED|UST|BBK|BOE|STOXX|IRS|MACRO):/.test(s)
 
@@ -44,6 +53,10 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
     } catch {}
     return new Set<Ind>(['vol', 'sma50'])
   })
+  const [mode, setMode] = useState<Mode>('price')
+  const [showEvents, setShowEvents] = useState(true)
+  const [events, setEvents] = useState<HistEvent[]>([])
+  useEffect(() => { loadEvents().then(setEvents) }, [])
   const [data, setData] = useState<Hist | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -74,8 +87,11 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
 
   const digits = useMemo(() => {
     const last = data?.candles?.length ? data.candles[data.candles.length - 1].c : data?.points?.length ? data.points[data.points.length - 1].v : 0
+    if (mode !== 'price') return 2
     return seriesMode ? 3 : decimalsFor({ ...(quoteRef || {}), symbol }, last)
-  }, [data, quoteRef, symbol, seriesMode])
+  }, [data, quoteRef, symbol, seriesMode, mode])
+  const firstTime = data?.candles?.length ? new Date(data.candles[0].t * 1000).toISOString().slice(0, 10) : data?.points?.[0]?.t
+  const visibleEvents = useMemo(() => (LONG_RANGES.includes(range) && showEvents && firstTime ? events.filter((e) => e.start >= firstTime) : []), [events, range, showEvents, firstTime])
 
   useEffect(() => {
     if (!box.current || !data) return
@@ -99,6 +115,9 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
     let times: Time[] = []
     let closes: number[] = []
     const pf = { type: 'price' as const, precision: digits, minMove: Math.pow(10, -digits) }
+    const baseV = data.kind === 'ohlc' ? data.candles?.[0]?.c : data.points?.[0]?.v
+    const tf = (v: number | null) => (v == null || !baseV ? v : mode === 'pct' ? (v / baseV - 1) * 100 : mode === 'base100' ? (v / baseV) * 100 : v)
+    const effType = mode === 'price' ? type : 'line'
 
     if (data.kind === 'ohlc' && data.candles?.length) {
       const cs = data.candles
@@ -112,13 +131,13 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
       const C = idx.map((i) => cs[i])
       times = idx.map((i) => times[i])
       closes = C.map((c) => c.c)
-      if (type === 'candle') {
+      if (effType === 'candle') {
         const s = chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderVisible: false, wickUpColor: up, wickDownColor: down, priceFormat: pf })
         s.setData(C.map((c, i) => ({ time: times[i], open: c.o, high: c.h, low: c.l, close: c.c })))
         mainRef.current = s
-      } else if (type === 'line') {
+      } else if (effType === 'line') {
         const s = chart.addSeries(LineSeries, { color: rgbVar('--accent'), lineWidth: 2, priceFormat: pf })
-        s.setData(C.map((c, i) => ({ time: times[i], value: c.c })))
+        s.setData(C.map((c, i) => ({ time: times[i], value: tf(c.c) as number })))
         mainRef.current = s
       } else {
         const isUp = closes[closes.length - 1] >= (data.prev_close && intraday ? data.prev_close : closes[0])
@@ -129,7 +148,7 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
       }
       const last = C[C.length - 1]
       lastBar.current = { time: times[times.length - 1], o: last.o, h: last.h, l: last.l, c: last.c }
-      if (intraday && data.prev_close && ['intraday', '1d'].includes(range)) {
+      if (mode === 'price' && intraday && data.prev_close && ['intraday', '1d'].includes(range)) {
         mainRef.current?.createPriceLine({ price: data.prev_close, color: rgbVar('--faint'), lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title: 'prev' })
       }
       if (inds.has('vol') && !compact) {
@@ -142,7 +161,7 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
       closes = data.points.map((p) => p.v)
       const isUp = closes[closes.length - 1] >= closes[0]
       const s = chart.addSeries(AreaSeries, { lineColor: rgbVar('--accent'), topColor: rgbVar('--accent', 0.22), bottomColor: 'rgba(0,0,0,0)', lineWidth: 2, priceFormat: pf })
-      s.setData(data.points.map((p) => ({ time: p.t as Time, value: p.v })))
+      s.setData(data.points.map((p) => ({ time: p.t as Time, value: tf(p.v) as number })))
       mainRef.current = s
       void isUp
     }
@@ -151,7 +170,7 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
       const tnum = times as any[]
       const overlay = (vals: (number | null)[], color: string, width = 1, style = LineStyle.Solid) => {
         const s = chart.addSeries(LineSeries, { color, lineWidth: width as any, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false })
-        s.setData(zip(tnum, vals) as any)
+        s.setData(zip(tnum, vals.map(tf)) as any)
       }
       if (inds.has('sma20')) overlay(sma(closes, 20), '#d28e05', 1)
       if (inds.has('sma50')) overlay(sma(closes, 50), '#338ced', 1)
@@ -184,6 +203,17 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
       }
       chart.panes()[0]?.setStretchFactor(1)
     }
+    if (mode !== 'price' && mainRef.current) {
+      mainRef.current.createPriceLine({ price: mode === 'pct' ? 0 : 100, color: rgbVar('--faint'), lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false, title: '' })
+    }
+    if (visibleEvents.length && mainRef.current && times.length) {
+      const ts = times.map(String)
+      const marks = visibleEvents.map((e) => {
+        const i = ts.findIndex((t) => (/^\d+$/.test(t) ? new Date(Number(t) * 1000).toISOString().slice(0, 10) : t) >= e.start)
+        return i < 0 ? null : { time: times[i], position: 'aboveBar' as const, color: rgbVar('--warn'), shape: 'arrowDown' as const, text: e.label }
+      }).filter(Boolean) as any[]
+      if (marks.length) createSeriesMarkers(mainRef.current, marks)
+    }
     chart.timeScale().fitContent()
 
     chart.subscribeCrosshairMove((p) => {
@@ -204,11 +234,11 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
       chartRef.current = null
       mainRef.current = null
     }
-  }, [data, type, inds, height, theme, digits, compact, range])
+  }, [data, type, inds, height, theme, digits, compact, range, mode, visibleEvents])
 
   // live last-bar updates from the quote stream on intraday views
   useEffect(() => {
-    if (seriesMode || !['intraday', '1d'].includes(range)) return
+    if (seriesMode || mode !== 'price' || !['intraday', '1d'].includes(range)) return
     return useQuotes.subscribe((s) => {
       const q = s.quotes[symbol]
       const lb = lastBar.current
@@ -225,7 +255,7 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
         /* ignore out-of-order */
       }
     })
-  }, [symbol, range, type, seriesMode])
+  }, [symbol, range, type, seriesMode, mode])
 
   const toggle = (k: Ind) => setInds((s) => {
     const n = new Set(s)
@@ -240,7 +270,9 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
         <Seg value={range} options={seriesMode ? SERIES_RANGES : RANGES} onChange={setRange} />
         {!compact && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {!seriesMode && <Seg value={type} options={[{ v: 'candle', l: 'Candles' }, { v: 'line', l: 'Line' }, { v: 'area', l: 'Area' }]} onChange={setType} />}
+            <Seg value={mode} options={[{ v: 'price', l: 'Price' }, { v: 'pct', l: '%' }, { v: 'base100', l: 'Base 100' }]} onChange={setMode} />
+            {LONG_RANGES.includes(range) && <button onClick={() => setShowEvents(!showEvents)} className={`rounded-md border px-1.5 py-0.5 text-2xs ${showEvents ? 'border-warn text-warn bg-warn/10' : 'border-line text-mute'}`}>Events</button>}
+            {!seriesMode && mode === 'price' && <Seg value={type} options={[{ v: 'candle', l: 'Candles' }, { v: 'line', l: 'Line' }, { v: 'area', l: 'Area' }]} onChange={setType} />}
             <div className="flex flex-wrap gap-1">
               {(Object.keys(IND_LABEL) as Ind[]).filter((k) => !(seriesMode && k === 'vol')).map((k) => (
                 <button key={k} onClick={() => toggle(k)} className={`rounded-md border px-1.5 py-0.5 text-2xs ${inds.has(k) ? 'border-accent text-accent bg-accent/10' : 'border-line text-mute hover:text-ink'}`}>{IND_LABEL[k]}</button>
@@ -263,7 +295,12 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
           {data.interval} bars · {data.currency || ''} · times in your local timezone (intraday) / exchange dates (daily) · Source: Yahoo Finance{data.stale ? ' · showing cached data' : ''}
         </div>
       )}
-      {data?.kind === 'series' && !compact && <div className="text-2xs text-faint">Source: {data.source} {data.unit ? `· unit ${data.unit}` : ''}</div>}
+      {data?.kind === 'series' && !compact && <div className="text-2xs text-faint">Source: {data.source} {data.unit ? `· unit ${data.unit}` : ''} · first observation in view {data.points?.[0]?.t || '—'}</div>}
+      {visibleEvents.length > 0 && !compact && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-2xs text-mute">
+          {visibleEvents.map((e) => <span key={e.start + e.label} title={e.desc}><span className="text-warn">▼</span> {e.start.slice(0, 7)} {e.label}</span>)}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,0 +1,46 @@
+name: Daily Market Intelligence
+
+on:
+  schedule:
+    # 07:30 Europe/Paris = 06:30 UTC in winter (CET) and 05:30 UTC in summer (CEST).
+    # Both crons run; the script only generates when the Paris hour is 07.
+    - cron: "30 5 * * 1-5"
+    - cron: "30 6 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Generate report
+        env:
+          MT_ENABLE_STREAMING: "0"
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python -m terminal.report --out reports
+          else
+            python -m terminal.report --out reports --only-at-paris-hour 7
+          fi
+      - name: Commit report to the archive
+        run: |
+          git config user.name "markets-terminal-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports
+          if git diff --cached --quiet; then echo "No new report."; exit 0; fi
+          git commit -m "Daily Market Intelligence $(TZ=Europe/Paris date +%Y-%m-%d)"
+          git push

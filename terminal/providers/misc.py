@@ -90,7 +90,26 @@ FEEDS = [
     ("boj", "Bank of Japan", "https://www.boj.or.jp/en/rss/whatsnew.xml", "central_banks", 3),
     ("snb", "Swiss National Bank", "https://www.snb.ch/public/en/rss/pressrel", "central_banks", 3),
     ("fredblog", "FRED Blog (St. Louis Fed)", "https://fredblog.stlouisfed.org/feed/", "macro", 1),
+    ("finma", "FINMA", "https://www.finma.ch/en/rss/news/", "regulation", 3),
+    # Sources without a public RSS feed of their own: headlines + links from Google News public search feeds
+    ("finews_en", "Finews", "https://news.google.com/rss/search?q=site:finews.com&hl=en-US&gl=US&ceid=US:en", "banking", 2),
+    ("finews_ch", "Finews", "https://news.google.com/rss/search?q=site:finews.ch&hl=de&gl=CH&ceid=CH:de", "banking", 2),
+    ("reuters_mkts", "Reuters", "https://news.google.com/rss/search?q=site:reuters.com+markets&hl=en-US&gl=US&ceid=US:en", "markets", 3),
+    ("reuters_biz", "Reuters", "https://news.google.com/rss/search?q=site:reuters.com+business+economy&hl=en-US&gl=US&ceid=US:en", "macro", 3),
+    ("boursorama", "Boursorama", "https://news.google.com/rss/search?q=site:boursorama.com&hl=fr&gl=FR&ceid=FR:fr", "markets", 2),
+    ("swiss_banking", "Swiss finance (Google News)", "https://news.google.com/rss/search?q=Swiss+bank+OR+UBS+OR+%22Julius+Baer%22+OR+%22private+banking%22+OR+SNB+OR+FINMA&hl=en-US&gl=CH&ceid=CH:en", "banking", 1),
 ]
+
+GOOGLE_NEWS_FEEDS = {"finews_en", "finews_ch", "reuters_mkts", "reuters_biz", "boursorama", "swiss_banking"}
+SOURCE_GROUP = {"Bloomberg": "Bloomberg", "Financial Times": "Financial Times", "Boursorama": "Boursorama", "Finews": "Finews",
+                "Reuters": "Reuters", "CNBC": "CNBC", "MarketWatch": "MarketWatch", "Investing.com": "Investing.com",
+                "Federal Reserve": "Official", "ECB": "Official", "Bank of England": "Official", "Bank of Japan": "Official",
+                "Swiss National Bank": "Official", "FINMA": "Official", "FRED Blog (St. Louis Fed)": "Official",
+                "Swiss finance (Google News)": "Other"}
+REGION_OF = {"US": "Americas", "CA": "Americas", "BR": "Americas", "MX": "Americas", "EU": "Europe", "FR": "Europe", "DE": "Europe",
+             "GB": "Europe", "IT": "Europe", "ES": "Europe", "CH": "Europe", "NL": "Europe", "JP": "Asia-Pacific", "CN": "Asia-Pacific",
+             "HK": "Asia-Pacific", "KR": "Asia-Pacific", "IN": "Asia-Pacific", "AU": "Asia-Pacific", "SG": "Asia-Pacific",
+             "ME": "Middle East & Africa"}
 
 CB_SOURCES = {"Federal Reserve", "ECB", "Bank of England", "Bank of Japan", "Swiss National Bank"}
 
@@ -104,7 +123,10 @@ TAG_RULES = [
     ("crypto", r"\b(bitcoin|crypto|ethereum|stablecoin|blockchain|solana|xrp|binance|coinbase)\b"),
     ("ma", r"\b(merger|acquisition|acquire[sd]?|takeover|buyout|deal to buy|bid for|m&a)\b"),
     ("private_equity", r"\b(private equity|blackstone|kkr|apollo|carlyle|buyout|private credit|lbo)\b"),
-    ("banking", r"\b(bank|banks|banking|lender|lenders|jpmorgan|goldman|morgan stanley|citi|hsbc|bnp|ubs|deutsche bank|capital requirements)\b"),
+    ("banking", r"\b(bank|banks|banking|banque|lender|lenders|jpmorgan|goldman|morgan stanley|citi|hsbc|bnp|ubs|deutsche bank|capital requirements)\b"),
+    ("wealth_management", r"\b(private bank|private banking|wealth manag|wealth manager|family office|julius b[aä]r|pictet|lombard odier|vontobel|efg|edmond de rothschild|vermögensverwalt|privatbank)"),
+    ("asset_management", r"\b(asset manag|fund manager|funds? flows?|etf|hedge fund|pension fund|vermögensverwalter|fondsgesellschaft)"),
+    ("regulation", r"\b(finma|regulator|regulation|regulatory|basel|capital rules|sec charges|fca|supervis|compliance|aufsicht|too big to fail)"),
     ("geopolitics", r"\b(war|tariff|tariffs|sanction|sanctions|election|ukraine|russia|china|israel|iran|geopolit|trade war|nato|military)\b"),
     ("equities", r"\b(stock|stocks|shares|equit|s&p|nasdaq|dow|earnings|ipo|cac|dax|ftse|nikkei|stoxx)\b"),
     ("macro", r"\b(gdp|jobs|payrolls|unemployment|recession|growth|pmi|retail sales|economy|economic)\b"),
@@ -115,8 +137,9 @@ COUNTRY_RULES = [
     ("FR", r"\b(france|french|paris|cac)\b"), ("DE", r"\b(germany|german|berlin|bund|dax)\b"),
     ("GB", r"\b(uk|britain|british|london|bank of england|gilt|ftse|sterling)\b"),
     ("IT", r"\b(italy|italian|btp|rome)\b"), ("ES", r"\b(spain|spanish|madrid)\b"),
-    ("CH", r"\b(switzerland|swiss|snb)\b"), ("JP", r"\b(japan|japanese|tokyo|boj|yen|nikkei)\b"),
+    ("CH", r"\b(switzerland|swiss|snb|finma|zurich|zürich|geneva|genf|gen[eè]ve|ubs|julius b[aä]r|vontobel|pictet|lombard odier|schweiz|suisse|franc suisse|smi)\b"), ("JP", r"\b(japan|japanese|tokyo|boj|yen|nikkei)\b"),
     ("CN", r"\b(china|chinese|beijing|pboc|yuan|shanghai|hong kong)\b"),
+    ("ME", r"\b(saudi|opec|gulf|iran|israel|dubai|uae|qatar|africa)\b"),
 ]
 HIGH_IMPACT = r"\b(rate decision|raises rates|cuts rates|hikes|emergency|default|crash|plunge|surge|record high|record low|recession|bankrupt|downgrade|war|sanctions|payrolls|cpi)\b"
 _TAG_RE = [(t, re.compile(p, re.I)) for t, p in TAG_RULES]
@@ -146,6 +169,13 @@ def _parse_date(s: str) -> float | None:
         return None
 
 
+IMPACT_TEXT = {"high": "High — likely to move {a}", "medium": "Moderate — relevant for {a}", "low": "Low — background for {a}"}
+TAG_LABEL = {"central_banks": "rates & FX", "inflation": "rates & FX", "fixed_income": "bonds", "fx": "currencies", "commodities": "commodities",
+             "crypto": "crypto", "equities": "equities", "banking": "bank stocks", "geopolitics": "risk assets", "macro": "rates & equities",
+             "markets": "equities", "ma": "single stocks", "private_equity": "private markets", "wealth_management": "Swiss banks",
+             "asset_management": "asset managers", "regulation": "financials"}
+
+
 def classify(title: str, summary: str, default: str, source: str, base_imp: int) -> dict:
     txt = f"{title} {summary}"
     tags = [t for t, rx in _TAG_RE if rx.search(txt)]
@@ -156,7 +186,12 @@ def classify(title: str, summary: str, default: str, source: str, base_imp: int)
     countries = [c for c, rx in _CTRY_RE if rx.search(txt)]
     imp = base_imp + (2 if _HIGH_RE.search(title) else 0) + (1 if "central_banks" in tags else 0)
     importance = "high" if imp >= 5 else "medium" if imp >= 3 else "low"
-    return {"tags": tags, "countries": countries, "importance": importance}
+    if source in ("Finews", "FINMA", "Swiss National Bank") and "CH" not in countries:
+        countries.insert(0, "CH")
+    regions = list(dict.fromkeys(REGION_OF[c] for c in countries if c in REGION_OF))
+    assets = ", ".join(dict.fromkeys(TAG_LABEL.get(t, t) for t in tags[:3]))
+    return {"tags": tags, "countries": countries, "regions": regions, "importance": importance,
+            "impact": IMPACT_TEXT[importance].format(a=assets), "group": SOURCE_GROUP.get(source, "Other")}
 
 
 def parse_feed(xml_text: str, feed_id: str, source: str, default: str, base_imp: int) -> list[dict]:
@@ -186,10 +221,24 @@ def parse_feed(xml_text: str, feed_id: str, source: str, default: str, base_imp:
             summary = _text(it, "description")
         title = html.unescape(_TAG_STRIP.sub("", title)).strip()
         summary = html.unescape(_TAG_STRIP.sub("", summary)).strip()
+        if feed_id in GOOGLE_NEWS_FEEDS:
+            publisher = _text(it, "source")
+            if " - " in title:
+                title, _, pub2 = title.rpartition(" - ")
+                publisher = publisher or pub2
+            summary = ""
+            if source == "Swiss finance (Google News)" and publisher:
+                source_label = publisher
+            else:
+                source_label = source
+        else:
+            source_label = source
         if not title or not link:
             continue
         c = classify(title, summary, default, source, base_imp)
-        out.append({"id": f"{feed_id}:{link}", "title": title, "link": link, "source": source,
+        if feed_id in GOOGLE_NEWS_FEEDS:
+            c["via"] = "Google News"
+        out.append({"id": f"{feed_id}:{link}", "title": title, "link": link, "source": source_label,
                     "feed": feed_id, "ts": ts, "summary": summary[:280], **c})
     return out
 

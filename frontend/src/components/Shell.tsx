@@ -1,7 +1,6 @@
 import {
   Activity, ArrowLeftRight, BarChart3, Bell, Bitcoin, Building2, CalendarDays, ChevronsLeft, ChevronsRight, Database,
-  Fuel, Globe2, Landmark, LayoutDashboard, LineChart as LineIcon, Moon, Newspaper, Search, Star, Sun, X,
-} from 'lucide-react'
+  Fuel, Globe2, Landmark, LayoutDashboard, LineChart as LineIcon, Moon, Newspaper, Search, Star, Sun, X, FileText, Sigma, History } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -22,9 +21,12 @@ export const NAV = [
   { to: '/calendar', label: 'Economic Calendar', icon: CalendarDays, key: '0' },
   { to: '/news', label: 'Market News', icon: Newspaper },
   { to: '/watchlists', label: 'My Watchlists', icon: Star },
+  { to: '/intelligence', label: 'Daily Market Intelligence', icon: FileText },
 ]
 export const TOOLS = [
   { to: '/compare', label: 'Compare', icon: LineIcon },
+  { to: '/analytics', label: 'Cross-Asset Analytics', icon: Sigma },
+  { to: '/history', label: 'History since 1960', icon: History },
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/sources', label: 'Data Sources', icon: Database },
 ]

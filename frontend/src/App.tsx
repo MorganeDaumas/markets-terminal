@@ -20,6 +20,9 @@ import Sources from './pages/Sources'
 import Stocks from './pages/Stocks'
 import Volatility from './pages/Volatility'
 import Watchlists from './pages/Watchlists'
+import Intelligence from './pages/Intelligence'
+import Analytics from './pages/Analytics'
+import HistoryPage from './pages/History'
 import { useQuotes } from './store/quotes'
 import { useUI } from './store/ui'
 
@@ -99,6 +102,9 @@ export default function App() {
                 <Route path="/calendar" element={<Calendar />} />
                 <Route path="/news" element={<News />} />
                 <Route path="/watchlists" element={<Watchlists />} />
+                <Route path="/intelligence" element={<Intelligence />} />
+                <Route path="/analytics" element={<Analytics />} />
+                <Route path="/history" element={<HistoryPage />} />
                 <Route path="/compare" element={<Compare />} />
                 <Route path="/alerts" element={<Alerts />} />
                 <Route path="/sources" element={<Sources />} />
