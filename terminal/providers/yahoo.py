@@ -33,6 +33,36 @@ _last_call = 0.0
 _min_gap = 0.35   # seconds between Yahoo calls (polite pacing)
 _pace_lock = asyncio.Lock()
 _unavailable: dict[str, float] = {}   # symbols Yahoo does not serve -> retry-after timestamp
+_v7_off_until = 0.0   # v7 quote API refused (401 crumb) -> use v8 chart fallback until then
+_plain = None
+
+
+def _plain_session():
+    """Browser-impersonating session WITHOUT crumb (v8 chart endpoint does not need one)."""
+    global _plain
+    if _plain is None:
+        from curl_cffi import requests as creq
+        _plain = creq.Session(impersonate="chrome")
+    return _plain
+
+
+def _reset_session():
+    global _yd
+    _yd = None
+    try:
+        from yfinance.data import YfData
+        d = YfData()
+        for attr in ("_crumb", "_cookie"):
+            if hasattr(d, attr):
+                setattr(d, attr, None)
+        try:
+            from yfinance import cache
+            cache.get_cookie_cache().store("csrf", None)
+            cache.get_cookie_cache().store("basic", None)
+        except Exception:
+            pass
+    except Exception:
+        pass
 
 
 def _session():
@@ -43,7 +73,7 @@ def _session():
     return _yd
 
 
-async def _get_json(url: str, params: dict) -> Any:
+async def _get_json(url: str, params: dict, plain: bool = False, _retry: bool = True) -> Any:
     global _last_call
     if core.in_cooldown(PROVIDER):
         raise core.ProviderError("Yahoo Finance temporarily unavailable (automatic back-off after repeated errors)")
@@ -54,16 +84,34 @@ async def _get_json(url: str, params: dict) -> Any:
                 await asyncio.sleep(wait)
             _last_call = time.monotonic()
         try:
-            data = await asyncio.to_thread(lambda: _session().get_raw_json(url, params=params, timeout=10))
+            if plain:
+                def _do():
+                    r = _plain_session().get(url, params=params, timeout=10)
+                    if r.status_code >= 400:
+                        raise RuntimeError(f"HTTP Error {r.status_code}")
+                    return r.json()
+                data = await asyncio.to_thread(_do)
+            else:
+                data = await asyncio.to_thread(lambda: _session().get_raw_json(url, params=params, timeout=10))
             core.mark_ok(PROVIDER)
             return data
         except Exception as e:  # curl_cffi HTTPError, JSON errors, ...
             msg = str(e)
+            if "401" in msg or "Unauthorized" in msg or "Invalid Crumb" in msg:
+                # crumb/cookie rejected: never put the whole provider in cooldown for this
+                if _retry and not plain:
+                    _reset_session()
+                    raise _Auth(msg)
+                raise _Auth(msg)
             if "404" in msg:
                 raise core.NotFound(f"Yahoo: not found ({url.rsplit('/', 1)[-1][:40]})") from e
             cooldown = 90 if ("429" in msg or "Too Many" in msg) else 0
             core.mark_err(PROVIDER, f"{type(e).__name__}: {msg}", cooldown=cooldown)
             raise core.ProviderError(msg[:200]) from e
+
+
+class _Auth(core.ProviderError):
+    pass
 
 
 def _num(v) -> float | None:
@@ -185,7 +233,13 @@ async def quotes(symbols: list[str]) -> dict[str, dict]:
     chunks = [symbols[i:i + 45] for i in range(0, len(symbols), 45)]
     failed: list[str] = []
 
+    global _v7_off_until
+
     async def run(chunk):
+        global _v7_off_until
+        if time.time() < _v7_off_until:
+            failed_auth.extend(chunk)
+            return
         try:
             j = await _get_json(f"{Q1}/v7/finance/quote",
                                 {"symbols": ",".join(chunk), "formatted": "false",
@@ -193,10 +247,25 @@ async def quotes(symbols: list[str]) -> dict[str, dict]:
             for q in (j.get("quoteResponse") or {}).get("result") or []:
                 if q.get("symbol"):
                     out[q["symbol"]] = normalize_quote(q)
+        except _Auth:
+            _v7_off_until = time.time() + 900
+            failed_auth.extend(chunk)
         except core.ProviderError:
             failed.extend(chunk)
 
+    failed_auth: list[str] = []
     await asyncio.gather(*(run(c) for c in chunks))
+    if failed_auth and not core.in_cooldown(PROVIDER):
+        # v7 refused (crumb). Rebuild quotes from the v8 chart endpoint, which needs no crumb.
+        async def viachart(s):
+            try:
+                c = await chart(s, "5d", "1d")
+                if c and c.get("meta", {}).get("regularMarketPrice") is not None:
+                    out[s] = _from_chart_meta(s, c["meta"])
+            except core.ProviderError:
+                pass
+        await asyncio.gather(*(viachart(s) for s in dict.fromkeys(failed_auth)))
+        return out
     missing = [s for s in symbols if s not in out]
     # Fallback: per-symbol chart metadata for symbols the (successful) batch call did not return.
     # Skipped when the batch itself failed – that means Yahoo is unreachable or rate-limiting.
@@ -225,7 +294,7 @@ RANGE_INTERVAL = {
 
 async def chart(symbol: str, range_: str = "1y", interval: str = "1d",
                 prepost: bool = False) -> dict:
-    j = await _get_json(f"{Q2}/v8/finance/chart/{symbol}",
+    j = await _get_json(f"{Q2}/v8/finance/chart/{symbol}", plain=True, params=
                         {"range": range_, "interval": interval,
                          "includePrePost": "true" if prepost else "false",
                          "events": "div,split"})
