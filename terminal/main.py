@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config, core, db, report, universe as U
 from .providers import fred, misc, official as O, yahoo
-from .services import alerts, analytics, centralbanks, feeds, macro, rates, research
+from .services import alerts, analytics, centralbanks, cycle, feeds, fxlab, macro, quant, ratelab, rates, research
 from .services.store import hub, store
 
 # ------------------------------------------------------------------ logging
@@ -738,6 +738,82 @@ async def analytics_ep():
     cal = await feeds.calendar()
     data["surprise"] = research.surprise_index(((cal.get("data") or {}).get("events")) or [])
     return data
+
+
+# ------------------------------------------------------------------ workstation analytics (phase 3)
+
+@app.get("/api/fx/strength-lines")
+async def fx_strength_lines(h: str = "1m"):
+    if h not in fxlab.HORIZONS:
+        raise HTTPException(400, f"h must be one of {', '.join(fxlab.HORIZONS)}")
+    return await fxlab.strength(h)
+
+
+@app.get("/api/fx/overview")
+async def fx_overview(h: str = "1m"):
+    return await fxlab.overview(h)
+
+
+@app.get("/api/rates/global")
+async def rates_global():
+    return await ratelab.global_rates()
+
+
+@app.get("/api/rates/us-detail")
+async def rates_us_detail():
+    return await ratelab.us_curve_detail()
+
+
+@app.get("/api/rates/fred-table")
+async def rates_fred_table():
+    return await ratelab.fred_table()
+
+
+@app.get("/api/vol/history")
+async def vol_history():
+    return await ratelab.credit_vol()
+
+
+@app.get("/api/cycle")
+async def cycle_ep():
+    return await cycle.cycle()
+
+
+@app.get("/api/quant/asset")
+async def quant_asset(symbol: str, range: str = "1y"):
+    return await quant.asset(symbol, range)
+
+
+@app.get("/api/quant/deep")
+async def quant_deep(symbol: str, since: str = "all", years: int = 15, cost: int = 1):
+    if years not in (10, 15, 20) or cost not in (1, 2, 4) or since not in ("all", "1930", "1950", "1990"):
+        raise HTTPException(400, "invalid parameters")
+    return await quant.deep(symbol, since, years, cost)
+
+
+@app.get("/api/quant/calendar")
+async def quant_calendar(since: int = 2016):
+    return await quant.calendar(max(2000, min(since, date.today().year)))
+
+
+@app.get("/api/quant/correlation")
+async def quant_correlation(window: int = 120, a: str = "^GSPC", b: str = "^TNX"):
+    return await quant.correlation(window if window in (60, 120, 250) else 120, a, b)
+
+
+@app.get("/api/quant/screener")
+async def quant_screener():
+    return await quant.screener()
+
+
+@app.get("/api/quant/ideas")
+async def quant_ideas():
+    return await quant.trade_ideas()
+
+
+@app.get("/api/brief")
+async def brief_ep():
+    return await report.morning_brief()
 
 
 # ------------------------------------------------------------------ daily market intelligence

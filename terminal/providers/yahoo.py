@@ -312,7 +312,8 @@ async def chart(symbol: str, range_: str = "1y", interval: str = "1d",
         cl = _num(c[i]) if i < len(c) else None
         if cl is None:
             continue
-        candles.append({"t": t, "o": _num(o[i]) if i < len(o) else cl,
+        a = (adj[0].get("adjclose") or []) if adj and isinstance(adj[0], dict) else []
+        candles.append({"t": t, "a": _num(a[i]) if i < len(a) else None, "o": _num(o[i]) if i < len(o) else cl,
                         "h": _num(h[i]) if i < len(h) else cl,
                         "l": _num(l[i]) if i < len(l) else cl, "c": cl,
                         "v": _num(v[i]) if i < len(v) else None})

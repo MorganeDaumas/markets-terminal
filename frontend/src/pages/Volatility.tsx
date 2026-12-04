@@ -1,5 +1,6 @@
 import { LineChart } from '../components/Charts'
 import { QuoteTable } from '../components/QuoteTable'
+import { VolLabSection } from '../components/VolLab'
 import { PageHeader, Panel, Pct, Skeleton, SourceLine, StaleNotice, Warning } from '../components/ui'
 import { usePoll } from '../hooks/usePoll'
 import { fmtDate, fmtNum, fmtSigned } from '../lib/format'
@@ -104,6 +105,7 @@ export default function Volatility() {
           </div>
         </Panel>
       </div>
+      <VolLabSection />
       <Panel title="All volatility indices" footer={<SourceLine source="Yahoo Finance (Cboe / ICE indices)" status="Delayed 15 min" updated={updatedAt} />}>
         <QuoteTable rows={data.quotes.map((q: Quote) => ({ symbol: q.symbol, name: q.name, sub: q.symbol }))} cols={['name', 'price', 'change', 'pct', 'range', 'prev', 'w52', 'w52bar', 'time', 'status']} dense />
       </Panel>

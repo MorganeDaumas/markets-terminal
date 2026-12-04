@@ -3,8 +3,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, post } from '../lib/api'
 import { ago, fmtTime } from '../lib/format'
 import { PageHeader, Panel, Warning } from '../components/ui'
+import { SalesDesk } from '../components/SalesDesk'
 
-interface Rep { file: string; origin: string; date: string; created: number; sentiment?: string; theme?: string; ideas?: number; trigger: string; size: number }
+interface QC { ok: boolean; pages?: number; checks: { name: string; ok: boolean; detail?: string }[]; warnings: string[] }
+interface Rep { file: string; origin: string; date: string; created: number; sentiment?: string; theme?: string; ideas?: number; trigger: string; size: number; qc?: QC }
 interface Status { running: boolean; last_error: string | null; last_error_at: number | null; last_success: number | null; next_run: string; schedule: string }
 
 const url = (f: string, dl = false) => `api/reports/file/${encodeURIComponent(f)}${dl ? '?download=true' : ''}`
@@ -89,12 +91,25 @@ export default function Intelligence() {
               </table>
             </Panel>
           )}
-          <Panel title={view ? `Report viewer — ${view}` : 'Report viewer'} right={view && <a className="btn" href={url(view, true)}><Download size={12} /> Download</a>}>
+          {(() => {
+            const r = (reps || []).find((x) => x.file === view)
+            if (!r?.qc) return null
+            return (
+              <Panel title={`Quality control — ${r.qc.ok ? 'all checks passed' : `${r.qc.warnings.length} warning(s)`}`} right={<span className={`chip ${r.qc.ok ? 'text-up border-up/40' : 'text-warn border-warn/40'}`}>{r.qc.ok ? 'VALIDATED' : 'CHECK WARNINGS'}{r.qc.pages ? ` · ${r.qc.pages} pages` : ''}</span>}>
+                <div className="space-y-2 px-3.5 pb-3">
+                  {r.qc.warnings.map((w, i) => <Warning key={i}>{w}</Warning>)}
+                  <div className="flex flex-wrap gap-1.5">{r.qc.checks.map((c) => <span key={c.name} title={c.detail || ''} className={`rounded border px-1.5 py-0.5 text-2xs ${c.ok ? 'border-up/40 text-up' : 'border-warn/50 text-warn'}`}>{c.ok ? '✓' : '!'} {c.name}</span>)}</div>
+                </div>
+              </Panel>
+            )
+          })()}
+          <Panel title={view ? `Report preview — ${view}` : 'Report preview'} right={view && <a className="btn" href={url(view, true)}><Download size={12} /> Download</a>}>
             {view ? <iframe title="report" src={url(view)} className="h-[78vh] w-full rounded-b-xl bg-white" /> : <div className="p-8 text-center text-faint">Select a report.</div>}
           </Panel>
         </div>
       </div>
-      <div className="text-2xs text-faint">Sections: cover & executive summary · global markets · macro analysis · financial news · technical levels · systematic trade ideas (hypothetical, not advice) · upcoming events · final takeaways. Facts come from the data providers; interpretations are rule-based and labelled. Reports generated on Streamlit Community Cloud are stored on the app's disk, which is reset when the app restarts; the scheduled GitHub workflow commits each morning's report to the repository's <span className="mono">reports/</span> folder so the archive persists.</div>
+      <SalesDesk />
+      <div className="text-2xs text-faint">Sections: 1 executive summary · 2 overnight developments · 3 global equities · 4 FX & currency strength · 5 fixed income · 6 commodities · 7 volatility & credit · 8 macro & business cycle · 9 financial news · 10 technical levels · 11 valuation & relative performance · 12 trading ideas · 13 upcoming events · 14 final outlook. Every report passes an automatic quality control (sections, charts, tables, sources, timestamps) shown above the preview. Facts come from the data providers; interpretations are rule-based and labelled. Reports generated on Streamlit Community Cloud are stored on the app's disk, which is reset when the app restarts; the scheduled GitHub workflow commits each morning's report to the repository's <span className="mono">reports/</span> folder so the archive persists.</div>
     </div>
   )
 }

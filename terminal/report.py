@@ -90,8 +90,49 @@ async def collect() -> dict:
     d["spx_1y"] = await safe("spx history", research.daily_closes("^GSPC", "1y"))
     d["earnings"] = await safe("earnings", earnings_calendar())
     d["auctions"] = await safe("auctions", treasury_auctions())
+    d["ws"] = await collect_workstation(safe)
     d["generated_at"] = time.time()
     return d
+
+
+async def collect_workstation(safe) -> dict:
+    """Same shared calculations as the website (FX strength, rates, cycle, quant) — one source of truth."""
+    from .services import cycle, fxlab, macro, quant, ratelab, research
+
+    def data(env):
+        return (env or {}).get("data") if isinstance(env, dict) and "_error" not in env else None
+    jobs = {"fx_strength": fxlab.strength("1m"), "fx_overview": fxlab.overview("1m"), "rates": ratelab.global_rates(),
+            "us_detail": ratelab.us_curve_detail(), "fred_table": ratelab.fred_table(), "creditvol": ratelab.credit_vol(),
+            "cycle": cycle.cycle(), "ideas": quant.trade_ideas(), "calendar": quant.calendar(2016), "analytics": research.analytics()}
+    res = await asyncio.gather(*(safe(k, v) for k, v in jobs.items()))
+    ws = {k: data(v) for k, v in zip(jobs, res)}
+    fs = {}
+    for sid in ("DFII10", "T10YIE"):
+        try:
+            s = await research.fred_series(sid, "2015-01-01")
+            fs[sid] = s
+        except Exception:  # noqa: BLE001
+            pass
+    ws["fred_series"] = fs
+    mh = {}
+    for k in ("US_CPI", "EZ_HICP", "UK_CPI", "CN_CPI", "US_UNRATE", "EZ_UNEMP", "UK_UNEMP", "JP_UNEMP", "US_GDP", "EZ_GDP", "UK_GDP", "JP_GDP", "CN_GDP"):
+        try:
+            e = await macro.series(k)
+            if e.value:
+                mh[k] = e.value
+        except Exception:  # noqa: BLE001
+            pass
+    ws["macro_hist"] = mh
+    ch = {}
+    for s in ("GC=F", "SI=F", "BZ=F", "CL=F", "NG=F", "HG=F", "ZW=F", "ZC=F"):
+        try:
+            c = await research.daily_closes(s, "2y")
+            pts = sorted({datetime.utcfromtimestamp(t).strftime("%Y-%m-%d"): v for t, v in c}.items())
+            ch[s] = pts[-260:] if s in ("GC=F", "SI=F", "BZ=F", "CL=F") else pts
+        except Exception:  # noqa: BLE001
+            pass
+    ws["commo_hist"] = ch
+    return ws
 
 
 async def earnings_calendar() -> list[dict]:
@@ -820,6 +861,78 @@ def build_pdf(d: dict, path: Path) -> dict:
 _LOOP = None
 
 
+# ------------------------------------------------------------------ sales-desk morning brief (text)
+
+async def morning_brief() -> dict:
+    from . import main as api
+    from .services import cycle, fxlab, ratelab
+
+    async def safe(coro):
+        try:
+            return await coro
+        except Exception:  # noqa: BLE001
+            return None
+    ov, fx, usd, cv, cy, cal = await asyncio.gather(safe(api.overview()), safe(fxlab.strength("1m")), safe(ratelab.us_curve_detail()),
+                                                    safe(ratelab.credit_vol()), safe(cycle.cycle()), safe(api.calendar()))
+    qs = {}
+    for k in ("snapshot", "futures", "fx", "rates", "commodities", "vol", "crypto"):
+        for q in (ov or {}).get(k) or []:
+            qs.setdefault(q["symbol"], q)
+
+    def q(s, nm, d_=2):
+        x = qs.get(s) or {}
+        return f"{nm} {fnum(x.get('price'), d_)} ({fsign(x.get('change_pct'), 2, '%')})" if x.get("price") is not None else None
+    now = datetime.now(PARIS)
+    risk = (ov or {}).get("risk") or {}
+    L = [f"MORNING BRIEF CROSS-ASSET · {now:%A %d %B %Y}", "",
+         f"Sentiment: {(risk.get('regime') or 'n/a').upper()} (cross-asset score {fsign(risk.get('score'), 0)}).", ""]
+    eq = [x for x in (q("^GSPC", "S&P 500"), q("^NDX", "Nasdaq 100"), q("^STOXX50E", "Euro Stoxx 50"), q("^FCHI", "CAC 40"), q("^GDAXI", "DAX"), q("^N225", "Nikkei 225"), q("^HSI", "Hang Seng")) if x]
+    if eq:
+        L.append("• Equities: " + ", ".join(eq) + ".")
+    u = (usd or {}).get("data") or {}
+    if u.get("cards"):
+        parts = [f"{c['label']} {fnum(c['value'], 3) + '%' if c['unit'] == '%' else fsign(c['value'], 0) + ' bp'} ({fsign(c['chg'], 1, ' bp')} {c['chg_label']})" for c in u["cards"]]
+        L.append("• US rates: " + ", ".join(parts) + f". Curve over 1 month: {u.get('deformation', {}).get('1m', {}).get('reading', 'n/a')}.")
+    fxl = [x for x in (q("EURUSD=X", "EUR/USD", 4), q("USDJPY=X", "USD/JPY", 2), q("GBPUSD=X", "GBP/USD", 4), q("EURCHF=X", "EUR/CHF", 4), q("DX-Y.NYB", "DXY", 2)) if x]
+    if fxl:
+        L.append("• FX: " + ", ".join(fxl) + ".")
+    t = ((fx or {}).get("data") or {}).get("table") or []
+    if t:
+        L.append(f"• Currency strength (1M): strongest {t[0]['ccy']} {fsign(t[0]['strength'], 2, '%')}, weakest {t[-1]['ccy']} {fsign(t[-1]['strength'], 2, '%')}; "
+                 + ", ".join(f"{r['ccy']} {r['trend'].lower()}" for r in t if r['trend'] != 'Stable')[:200] + ".")
+    cm = [x for x in (q("BZ=F", "Brent"), q("CL=F", "WTI"), q("NG=F", "Nat Gas", 3), q("GC=F", "Gold"), q("HG=F", "Copper", 3)) if x]
+    if cm:
+        L.append("• Commodities: " + ", ".join(cm) + ".")
+    c = (cv or {}).get("data") or {}
+    lines = {r["symbol"]: r for r in c.get("lines", []) if not r.get("error")}
+    vl = []
+    for s, nm, unit in (("^VIX", "VIX", ""), ("^MOVE", "MOVE (rates vol)", ""), ("BAMLH0A0HYM2", "US HY OAS", " bp"), ("BAMLC0A0CM", "US IG OAS", " bp"), ("BAMLHE00EHYIOAS", "Euro HY OAS", " bp")):
+        r = lines.get(s)
+        if r:
+            vl.append(f"{nm} {fnum(r['last'], 0 if unit else 2)}{unit} ({fsign(r.get('r1w'), 1, '%')} 1W)")
+    if vl:
+        L.append("• Vol & credit: " + ", ".join(vl) + ".")
+    cr = [x for x in (q("BTC-USD", "Bitcoin", 0), q("ETH-USD", "Ethereum", 0)) if x]
+    if cr:
+        L.append("• Crypto: " + ", ".join(cr) + ".")
+    L.append("")
+    sig = [(abs(r.get("sigma_1d") or 0), r) for r in lines.values() if abs(r.get("sigma_1d") or 0) >= 1.5]
+    if sig:
+        L.append("Notable moves (in standard deviations): " + ", ".join(f"{r['name']} {fsign(r['r1d'], 2, '%')} ({fsign(r['sigma_1d'], 1)}σ)" for _, r in sorted(sig, key=lambda x: -x[0])[:5]) + ".")
+    S = c.get("series") or {}
+    if S.get("vix") and S.get("rv21"):
+        L.append(f"Implied vs realised S&P vol: VIX {fnum(S['vix'][-1][1], 1)} vs realised {fnum(S['rv21'][-1][1], 1)}, variance premium {fsign(S['vix'][-1][1] - S['rv21'][-1][1], 1)} pt.")
+    y = (cy or {}).get("data") or {}
+    if y.get("current"):
+        play = y["playbook"][y["current"]["phase"]]
+        L.append(f"Macro regime: cycle phase {y['current']['phase']}, growth/inflation regime {y.get('current_regime') or 'n/a'}. Conventional playbook favours: {play['favour']}")
+    evs = [e for e in ((cal or {}).get("data") or {}).get("events", []) if e["ts"] > time.time() and e.get("impact") == "high"][:6]
+    if evs:
+        L.append("Agenda: " + "; ".join(f"{datetime.fromtimestamp(e['ts'], PARIS):%d/%m} {e['currency']} {e['title']}" for e in evs) + ".")
+    L += ["", "Sources: Yahoo Finance, FRED, ICE BofA, Cboe, Forex Factory. Rule-based interpretation; not investment advice."]
+    return {"text": "\n".join(L), "generated_at": time.time()}
+
+
 # ------------------------------------------------------------------ public API
 
 async def generate(trigger: str = "manual", out_dir: Path | None = None) -> dict:
@@ -835,7 +948,9 @@ async def generate(trigger: str = "manual", out_dir: Path | None = None) -> dict
         gen = datetime.fromtimestamp(d["generated_at"], PARIS)
         name = f"{gen:%Y-%m-%d_%H%M}_daily-market-intelligence.pdf"
         path = out / name
-        meta = await asyncio.to_thread(build_pdf, d, path)
+        from . import pdfreport
+        meta = await asyncio.to_thread(pdfreport.build, d, path)
+        meta["qc"] = pdfreport.validate(path, meta, d["generated_at"])
         meta.update({"file": name, "created": d["generated_at"], "trigger": trigger, "date": f"{gen:%Y-%m-%d}", "size": path.stat().st_size})
         path.with_suffix(".json").write_text(json.dumps(meta))
         STATUS.update({"last_success": time.time(), "last_error": None})
@@ -865,7 +980,7 @@ def archive() -> list[dict]:
                     meta = {}
             out.append({"file": pdf.name, "origin": origin, "date": meta.get("date") or pdf.name[:10], "created": meta.get("created") or pdf.stat().st_mtime,
                         "sentiment": meta.get("sentiment"), "theme": meta.get("theme"), "ideas": meta.get("ideas"), "trigger": meta.get("trigger", "auto"),
-                        "size": pdf.stat().st_size})
+                        "size": pdf.stat().st_size, "qc": meta.get("qc")})
     return sorted(out, key=lambda x: -x["created"])
 
 

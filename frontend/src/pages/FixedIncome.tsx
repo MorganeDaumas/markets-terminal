@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CurveChart, LineChart, tenorLabel } from '../components/Charts'
+import { RatesLabSection } from '../components/RatesLab'
 import { Bp, PageHeader, Panel, Seg, Skeleton, SourceLine, StaleNotice, StatusBadge, Warning } from '../components/ui'
 import { usePoll } from '../hooks/usePoll'
 import { FLAG, ago, fmtDate, fmtNum, fmtSigned, fmtTime } from '../lib/format'
@@ -175,6 +176,8 @@ export default function FixedIncome() {
           )}
         </Panel>
       </div>
+
+      <RatesLabSection />
 
       <CentralBanks cb={cb.data} news={news.data?.data?.items || []} />
     </div>

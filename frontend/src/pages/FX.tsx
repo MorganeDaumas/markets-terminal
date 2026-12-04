@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BarList, heatColor } from '../components/Charts'
+import { FxStrengthSection } from '../components/FxStrength'
 import { PriceChart } from '../components/PriceChart'
 import { QuoteTable } from '../components/QuoteTable'
 import { Change, LivePrice, PageHeader, Panel, Seg, Skeleton, SourceLine, Warning } from '../components/ui'
@@ -92,6 +93,7 @@ export default function FX() {
           </div>
         </Panel>
       </div>
+      <FxStrengthSection />
       <Panel title="Major pairs" footer={<SourceLine source="Yahoo Finance" status="Real-time indicative (FX is OTC; no consolidated tape). Pips: 0.0001, 0.01 for JPY/HUF/KRW/INR quotes" updated={updatedAt} />}>
         <QuoteTable rows={rowsOf(data.majors)} cols={[...COLS]} renderName={nameRender} />
       </Panel>

@@ -23,6 +23,8 @@ import Watchlists from './pages/Watchlists'
 import Intelligence from './pages/Intelligence'
 import Analytics from './pages/Analytics'
 import HistoryPage from './pages/History'
+import Lab from './pages/Lab'
+import Cycle from './pages/Cycle'
 import { useQuotes } from './store/quotes'
 import { useUI } from './store/ui'
 
@@ -105,6 +107,8 @@ export default function App() {
                 <Route path="/intelligence" element={<Intelligence />} />
                 <Route path="/analytics" element={<Analytics />} />
                 <Route path="/history" element={<HistoryPage />} />
+                <Route path="/lab" element={<Lab />} />
+                <Route path="/cycle" element={<Cycle />} />
                 <Route path="/compare" element={<Compare />} />
                 <Route path="/alerts" element={<Alerts />} />
                 <Route path="/sources" element={<Sources />} />
