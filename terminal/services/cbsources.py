@@ -70,8 +70,8 @@ def _parse_day(s: str) -> date | None:
         mon, d, y = MONTHS.get(m.group(1).lower()), int(m.group(2)), int(m.group(3))
     if not mon:
         return None
-    if y < 100:
-        y += 2000
+    if y < 100:   # two-digit years: '26' → 2026 but '90' → 1990 (BoE history goes back to 1694)
+        y += 2000 if 2000 + y <= date.today().year + 1 else 1900
     try:
         return date(y, mon, d)
     except ValueError:
@@ -455,6 +455,17 @@ async def verify(code: str, row: dict) -> None:
             sources.append({"name": label, "status": "unavailable", "detail": r["error"]})
         else:
             obs.append(r)
+    today = datetime.fromtimestamp(time.time(), ZoneInfo("Europe/Paris")).date()
+    horizon = (today + timedelta(days=45)).isoformat()
+    for o in list(obs):
+        if _key(o) > horizon or (o.get("decision_date") or "") > (today + timedelta(days=1)).isoformat():
+            obs.remove(o)
+            sources.append({"name": o["source"], "status": "unavailable", "detail": f"rejected: implausible date {_key(o)}"})
+    # sanity: a policy rate outside -2%..25% is a parsing problem, never shown
+    for o in list(obs):
+        if not (-2 <= o["rate"] <= 25):
+            obs.remove(o)
+            sources.append({"name": o["source"], "status": "unavailable", "detail": f"rejected: implausible rate {o['rate']}"})
     # the primary feed already in the row
     primary = None
     if row.get("rate") is not None and code in SERIES_LABEL and row.get("data_status", "").startswith("Official"):
