@@ -159,7 +159,7 @@ export default function Overview() {
               <div key={b.code} className="flex items-center gap-2 px-3.5 py-1.5 text-xs">
                 <span>{FLAG[b.country]}</span>
                 <span className="w-10 font-medium">{b.short}</span>
-                <span className="num w-14 font-semibold">{b.rate != null ? `${fmtNum(b.lower != null ? b.lower : b.rate, 2)}${b.lower != null ? '–' + fmtNum(b.rate, 2) : ''}%` : '—'}</span>
+                <span className={`num w-14 font-semibold ${b.checks?.status === 'warning' ? 'text-warn' : ''}`} title={b.checks?.messages?.join(' ') || b.data_status}>{b.checks?.status === 'warning' ? '⚠ ' : ''}{b.rate != null ? `${fmtNum(b.lower != null ? b.lower : b.rate, 2)}${b.lower != null ? '–' + fmtNum(b.rate, 2) : ''}%` : '—'}</span>
                 <span className="flex-1 truncate text-right text-2xs text-mute">
                   {b.next_meeting ? `next ${new Date(b.next_meeting.date + 'T12:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}` : ''}
                 </span>

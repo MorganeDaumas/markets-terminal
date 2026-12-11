@@ -67,7 +67,7 @@ async def _warmup():
     """Pre-load slower datasets so the first page views are instant."""
     await asyncio.sleep(3)
     jobs = [rates.us_curve(), rates.de_curve(), rates.uk_curve(), rates.ea_curve("A"), rates.credit(),
-            rates.policy_rates(), feeds.calendar(), feeds.news(), rates.euro_10y_monthly()]
+            rates.policy_rates(), centralbanks.overview(), feeds.calendar(), feeds.news(), rates.euro_10y_monthly()]
     for j in jobs:
         try:
             await j

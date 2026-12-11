@@ -2,12 +2,13 @@
 reference facts where no free API exists, and the official 2026–2027 meeting calendars."""
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .. import core
 from ..providers import official as O
-from . import rates
+from . import cbsources, rates
 
 # Official meeting calendars (decision days). Sources checked 1 Dec 2026:
 #  Fed  – federalreserve.gov/monetarypolicy/fomccalendars.htm (+ revised 2027 schedule, 12 Nov 2026)
@@ -17,20 +18,20 @@ from . import rates
 #  BoJ  – boj.or.jp/en/mopo/mpmsche_minu/index.htm
 CALENDARS = {
     "FED": {"time": ("14:00", "America/New_York"), "dates": [
-        "2026-12-09", "2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09", "2027-07-28",
+        "2026-10-28", "2026-12-09", "2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09", "2027-07-28",
         "2027-09-15", "2027-11-17", "2028-01-26"],
         "notes": {"2027-10-27": "Oct 26–27, 2027 meeting is strategy-only (no policy decision)"},
         "sep": {"2026-12-09", "2027-03-17", "2027-06-09", "2027-09-15", "2027-11-17"}},
     "ECB": {"time": ("14:15", "Europe/Berlin"), "dates": [
-        "2026-12-17", "2027-02-04", "2027-03-18", "2027-04-29", "2027-06-10", "2027-07-22",
+        "2026-10-29", "2026-12-17", "2027-02-04", "2027-03-18", "2027-04-29", "2027-06-10", "2027-07-22",
         "2027-09-09", "2027-10-28", "2027-12-16"]},
     "BOE": {"time": ("12:00", "Europe/London"), "dates": [
-        "2026-12-17", "2027-02-04", "2027-03-18", "2027-04-29", "2027-06-17", "2027-07-29",
+        "2026-11-05", "2026-12-17", "2027-02-04", "2027-03-18", "2027-04-29", "2027-06-17", "2027-07-29",
         "2027-09-16", "2027-11-04", "2027-12-16"]},
     "SNB": {"time": ("09:30", "Europe/Zurich"), "dates": [
-        "2026-12-10", "2027-03-18", "2027-06-24", "2027-09-23"]},
+        "2026-09-24", "2026-12-10", "2027-03-18", "2027-06-24", "2027-09-23"]},
     "BOJ": {"time": ("12:00", "Asia/Tokyo"), "approx_time": True, "dates": [
-        "2026-12-18", "2027-01-22", "2027-03-18", "2027-04-28", "2027-06-11", "2027-07-22",
+        "2026-10-30", "2026-12-18", "2027-01-22", "2027-03-18", "2027-04-28", "2027-06-11", "2027-07-22",
         "2027-09-22", "2027-10-29", "2027-12-17"]},
 }
 
@@ -60,12 +61,12 @@ REFERENCE = {
     "BOJ": {"rate": 1.25, "label": "Uncollateralized overnight call rate target (around)",
             "last_change": {"date": "2026-09-18", "from": 1.00, "to": 1.25, "bp": 25},
             "last_decision": {"date": "2026-10-30", "outcome": "Hold at 1.25% (8–1 vote)"},
-            "verified": "2026-12-01",
+            "verified": "2026-12-11",
             "source": "Bank of Japan statements of 18 Sep 2026 and 30 Oct 2026 (boj.or.jp)"},
     "PBOC": {"rate": 3.00, "label": "1-year Loan Prime Rate (LPR)", "rate_5y": 3.50,
              "last_change": {"date": "2025-05-20", "from": 3.10, "to": 3.00, "bp": -10},
-             "last_decision": {"date": "2026-10-20", "outcome": "1Y LPR 3.00%, 5Y LPR 3.50% unchanged"},
-             "verified": "2026-12-01",
+             "last_decision": {"date": "2026-11-20", "outcome": "1Y LPR 3.00%, 5Y LPR 3.50% unchanged"},
+             "verified": "2026-12-11",
              "source": "PBoC / National Interbank Funding Center LPR announcements (monthly fixing on the 20th)"},
 }
 
@@ -126,45 +127,10 @@ async def overview() -> dict:
                     row["market_rate"] = {"rate": live[code]["rate"], "date": live[code]["date"], "label": live[code]["label"]}
                 row.update({k: v for k, v in ref.items()})
                 row["data_status"] = f"Verified reference (as of {ref['verified']}) – no free real-time API"
-        if code == "FED":
-            await _apply_fomc(row)
         row["error"] = errors.get(code)
         row["next_meeting"] = next((m for m in meetings if m["bank"] == code), None)
         out.append(row)
+    # cross-check every bank against its other official sources (in parallel, each source time-boxed)
+    await asyncio.gather(*[cbsources.verify(r["code"], r) for r in out])
     return {"banks": out, "meetings": meetings, "fetched_at": pr.get("fetched_at"), "stale": pr.get("stale")}
 
-
-async def fomc_statement() -> dict | None:
-    """Latest official FOMC decision, re-checked every 2 minutes (None if unreachable)."""
-    e = await core.cached("fomc:latest", 120, O.fomc_latest, persist=True)
-    return e.value
-
-
-async def _apply_fomc(row: dict) -> None:
-    """FRED publishes the new Fed target range a day or more after a decision; when the official
-    FOMC statement is newer than FRED's last observation, show the statement's range instead."""
-    try:
-        st = await fomc_statement()
-    except Exception:
-        st = None
-    if not st:
-        return
-    outcome = {"raise": "Raised", "cut": "Cut", "hold": "Held"}[st["action"]]
-    row["last_decision"] = {"date": st["date"], "url": st["url"],
-                            "outcome": f"{outcome} target range to {st['lower']:.2f}–{st['upper']:.2f}% (FOMC statement)"
-                            if st["action"] != "hold" else
-                            f"Held target range at {st['lower']:.2f}–{st['upper']:.2f}% (FOMC statement)"}
-    cur_up, cur_lo, fred_date = row.get("rate"), row.get("lower"), row.get("date") or ""
-    same = (cur_up is not None and abs(cur_up - st["upper"]) < 1e-9
-            and cur_lo is not None and abs(cur_lo - st["lower"]) < 1e-9)
-    if same or st["effective"] <= fred_date:
-        return  # FRED already reflects the latest decision
-    row["rate"], row["lower"], row["date"] = st["upper"], st["lower"], st["effective"]
-    if cur_up is not None:
-        row["last_change"] = {"date": st["effective"], "from": cur_up, "to": st["upper"],
-                              "bp": round((st["upper"] - cur_up) * 100)}
-    series = [list(x) for x in (row.get("series") or []) if x[0] < st["effective"]]
-    series.append([st["effective"], st["upper"]])
-    row["series"] = series
-    row["data_status"] = "Official FOMC statement (FRED update pending)"
-    row["source"] = f"FOMC statement of {st['date']} (federalreserve.gov); FRED DFEDTARU/DFEDTARL not yet updated"

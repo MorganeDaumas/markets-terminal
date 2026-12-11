@@ -231,7 +231,7 @@ function CentralBanks({ cb, news }: { cb: any; news: any[] }) {
   if (!cb) return <Skeleton rows={6} />
   const feedSource: Record<string, string> = { FED: 'Federal Reserve', ECB: 'ECB', BOE: 'Bank of England', SNB: 'Swiss National Bank', BOJ: 'Bank of Japan' }
   return (
-    <Panel title="Central bank monitor" footer="Rates from official feeds (FRED, ECB, BoE, SNB). BoJ & PBoC from verified official announcements (no free real-time API). Meeting dates from each bank's official calendar.">
+    <Panel title="Central bank monitor" footer="Each rate is cross-checked against several official sources (central-bank statements, decision tables, official data feeds) and re-verified every few minutes — every minute around a decision. A warning appears if sources disagree or a scheduled decision is not yet confirmed. ✓ agrees · … not yet updated · – unavailable · ✗ disagrees.">
       <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 2xl:grid-cols-3">
         {cb.banks.map((b: any) => {
           const comms = news.filter((n) => n.source === feedSource[b.code]).slice(0, 3)
@@ -264,8 +264,29 @@ function CentralBanks({ cb, news }: { cb: any; news: any[] }) {
                   <a key={n.id} href={n.link} target="_blank" rel="noreferrer" className="block truncate text-2xs text-mute hover:text-accent" title={n.title}>• {n.title} <span className="text-faint">({ago(n.ts)})</span></a>
                 )) : <div className="text-2xs text-faint">{b.code === 'PBOC' ? 'No official English RSS feed — see pbc.gov.cn' : 'No recent communications in feed'}</div>}
               </div>
+              {b.checks?.status === 'warning' && (
+                <div className="mt-2"><Warning kind="warn">{b.checks.messages.map((m: string, i: number) => <div key={i}>{m}</div>)}</Warning></div>
+              )}
+              {b.pending_decision && !b.checks?.messages?.length && (
+                <div className="mt-2"><Warning kind="info">Decision of {fmtDate(b.pending_decision)} is being published — official sources are re-checked every minute.</Warning></div>
+              )}
+              {b.sources?.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[9.5px] text-faint">
+                  <span>Sources:</span>
+                  {b.sources.map((s: any) => {
+                    const ok = s.status === 'used' || s.status === 'agrees'
+                    const bad = s.status === 'disagrees'
+                    const mark = ok ? '✓' : bad ? '✗' : s.status === 'unavailable' ? '–' : '…'
+                    const tip = `${s.name}: ${s.status}${s.rate != null ? ` · ${s.lower != null ? fmtNum(s.lower, 2) + '–' : ''}${fmtNum(s.rate, 2)}%` : ''}${s.as_of ? ` · as of ${s.as_of}` : ''}${s.detail ? ` · ${s.detail}` : ''}`
+                    const cls = ok ? 'text-up' : bad ? 'text-down' : ''
+                    return s.url
+                      ? <a key={s.name} href={s.url} target="_blank" rel="noreferrer" title={tip} className="hover:text-accent"><span className={cls}>{mark}</span> {s.name}</a>
+                      : <span key={s.name} title={tip}><span className={cls}>{mark}</span> {s.name}</span>
+                  })}
+                </div>
+              )}
               <div className="mt-1.5 flex items-center justify-between text-[9.5px] text-faint">
-                <span title={b.source}>{b.data_status}</span>
+                <span title={b.source} className={b.checks?.status === 'warning' ? 'text-warn' : ''}>{b.data_status}</span>
                 <a href={b.url} target="_blank" rel="noreferrer" className="hover:text-accent">Official site ↗</a>
               </div>
               {b.error && <div className="mt-1"><Warning kind="error">{b.error}</Warning></div>}
