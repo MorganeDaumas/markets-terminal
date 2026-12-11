@@ -13,3 +13,7 @@ logs/
 
 # Frontend build tooling (the built app in frontend/dist is committed)
 frontend/node_modules/
+
+# Notes privées pour Claude Code (ne pas publier)
+CLAUDE.md
+CLAUDE.local.md

@@ -5,7 +5,12 @@ import type { Quote } from '../lib/types'
 
 /** Fetch an endpoint, re-fetch every `interval` ms while the tab is visible, and push any quotes
  *  found in the payload into the live quote store (so SSE ticks keep them updated). */
-export function usePoll<T = any>(path: string | null, interval = 30000, opts: { harvest?: (d: T) => (Quote | null | undefined)[] } = {}) {
+/** Every section of the terminal refreshes at least every 20 seconds (the server decides how often
+ *  each upstream source is actually re-read, so this never hammers the data providers). */
+export const MAX_POLL_MS = 20000
+
+export function usePoll<T = any>(path: string | null, requested = 20000, opts: { harvest?: (d: T) => (Quote | null | undefined)[] } = {}) {
+  const interval = requested > 0 ? Math.min(requested, MAX_POLL_MS) : MAX_POLL_MS
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -36,7 +41,6 @@ export function usePoll<T = any>(path: string | null, interval = 30000, opts: { 
     alive.current = true
     setLoading(true)
     load()
-    if (!interval) return () => { alive.current = false }
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') load()
     }, interval)

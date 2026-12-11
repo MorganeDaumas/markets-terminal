@@ -105,7 +105,7 @@ export function TopBar() {
       api('/health').then(setHealth).catch(() => setHealth(null))
     }
     load()
-    const id = setInterval(load, 30000)
+    const id = setInterval(load, 20000)
     return () => clearInterval(id)
   }, [])
   const streaming = health?.store?.streaming

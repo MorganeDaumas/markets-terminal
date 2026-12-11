@@ -124,6 +124,8 @@ function Detail({ ind, fredKey }: { ind: any; fredKey: boolean }) {
     setRes(null); setErr(null); setVin(null); setVinErr(null); setRev(null)
     api(`/macro/${ind.id}`).then(setRes).catch((e) => setErr(e.message))
     if (ind.source === 'fred') api(`/macro/${ind.id}/revisions`).then(setRev).catch(() => {})
+    const id = setInterval(() => document.visibilityState === 'visible' && api(`/macro/${ind.id}`).then(setRes).catch(() => {}), 20000)
+    return () => clearInterval(id)
   }, [ind.id])
   const loadVintage = (d: string) => {
     setVintage(d)

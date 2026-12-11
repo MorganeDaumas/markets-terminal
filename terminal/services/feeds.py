@@ -194,7 +194,7 @@ async def calendar() -> dict:
             e["macro_id"] = _match_macro(e["title"] or "", e.get("currency") or "")
         return {"events": events, "errors": errors}
 
-    e = await core.cached("calendar:ff", 900, fetch, persist=True)
+    e = await core.cached("calendar:ff", 300, fetch, persist=True)
     data = e.value or {"events": [], "errors": {}}
     evs = list(data.get("events", []))
     # central bank decisions (official calendars)

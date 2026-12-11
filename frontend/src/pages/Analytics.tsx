@@ -17,7 +17,12 @@ export default function Analytics() {
   const [win, setWin] = useState<'60' | '250'>('60')
   const [real, setReal] = useState('^GSPC')
   const open = useUI((s) => s.openDrawer)
-  useEffect(() => { api('/analytics').then(setD).catch((e) => setErr(e.message)) }, [])
+  useEffect(() => {
+    const load = () => api('/analytics').then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
+    load()
+    const id = setInterval(() => document.visibilityState === 'visible' && load(), 20000)
+    return () => clearInterval(id)
+  }, [])
   if (err && !d) return <Warning kind="error">{err}</Warning>
   if (!d) return <div className="space-y-2"><div className="text-xs text-faint">Computing cross-asset analytics (first load fetches several years of daily data)…</div><Skeleton rows={14} /></div>
   const a = d.data || {}

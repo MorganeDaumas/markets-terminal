@@ -38,7 +38,7 @@ export function InstrumentDrawer() {
       })
       .catch((e) => setErr(e.message))
     load()
-    const id = setInterval(load, 30000)
+    const id = setInterval(load, 20000)
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('keydown', onKey)
     return () => { clearInterval(id); window.removeEventListener('keydown', onKey) }

@@ -33,7 +33,7 @@ export default function Watchlists() {
     if (!syms.length) return
     const f = () => api(`/quotes?symbols=${encodeURIComponent(syms.join(','))}`).then((d) => merge(Object.values(d.quotes) as Quote[])).catch(() => {})
     f()
-    const id = setInterval(f, 30000)
+    const id = setInterval(f, 20000)
     return () => clearInterval(id)
   }, [syms.join(','), merge])
   useEffect(() => {

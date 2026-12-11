@@ -24,9 +24,14 @@ export function Compare({ symbols, embedded = false, height = 440 }: { symbols: 
   const box = useRef<HTMLDivElement>(null)
   const theme = useUI((s) => s.theme)
 
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => document.visibilityState === 'visible' && setTick((t) => t + 1), 20000)
+    return () => clearInterval(id)
+  }, [])
   useEffect(() => {
     let alive = true
-    setLoading(true)
+    if (tick === 0) setLoading(true)
     Promise.all(symbols.map(async (s): Promise<Loaded> => {
       try {
         const d: any = await api(`/history?symbol=${encodeURIComponent(s)}&range=${range}&daily=true`)
@@ -50,7 +55,7 @@ export function Compare({ symbols, embedded = false, height = 440 }: { symbols: 
       }).catch(() => {})
     })
     return () => { alive = false }
-  }, [symbols.join('|'), range])
+  }, [symbols.join('|'), range, tick])
 
   const allYields = data.length > 0 && data.every((d) => d.isYield)
   const effMode = mode === 'norm' && allYields ? 'chg' : mode

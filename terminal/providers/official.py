@@ -360,3 +360,86 @@ async def oecd(flow: str, key: str, start: str) -> dict[str, Series]:
     for k in out:
         out[k].sort()
     return out
+
+
+# ------------------------------------------------------------------------ Federal Reserve FOMC statements
+# FRED's DFEDTARU/DFEDTARL are only updated the next business day(s) after a decision, so the
+# official FOMC statement (published 2:00 pm ET on decision day) is read directly to show a
+# decision the same day. Nothing is inferred: the range is parsed verbatim from the statement.
+
+core.provider("fomc", "Federal Reserve Board – FOMC statements", "https://www.federalreserve.gov/monetarypolicy.htm")
+
+FOMC_FEED = "https://www.federalreserve.gov/feeds/press_monetary.xml"
+
+
+def _frac(tok: str) -> float:
+    """'4' → 4, '4-1/4' → 4.25, '3-3/4' → 3.75, '1/4' → 0.25, '4.25' → 4.25."""
+    tok = tok.strip().replace("‑", "-").replace("–", "-")
+    whole, frac = tok, None
+    if "/" in tok:
+        if "-" in tok:
+            whole, frac = tok.split("-", 1)
+        elif " " in tok:
+            whole, frac = tok.split(" ", 1)
+        else:
+            whole, frac = "0", tok
+    val = float(whole)
+    if frac:
+        n, d = frac.split("/")
+        val += float(n) / float(d)
+    return round(val, 4)
+
+
+_FOMC_RE = None
+
+
+def parse_fomc_statement(text: str) -> dict | None:
+    """Extract the decision from an FOMC statement's text."""
+    import re
+    global _FOMC_RE
+    if _FOMC_RE is None:
+        num = r"(\d+(?:\.\d+)?(?:[-‑ ]\d/\d)?|\d/\d)"
+        _FOMC_RE = re.compile(
+            r"decided to (raise|lower|reduce|maintain|keep)\s+the target range for the federal funds rate"
+            r"(?:\s+by\s+[\d/\-\s]+percentage points?)?\s+(?:to|at)\s+" + num + r"\s+to\s+" + num + r"\s+percent",
+            re.I)
+    clean = re.sub(r"<[^>]+>", " ", text)
+    clean = re.sub(r"&nbsp;|&#160;", " ", clean)
+    clean = re.sub(r"\s+", " ", clean)
+    m = _FOMC_RE.search(clean)
+    if not m:
+        return None
+    verb = m.group(1).lower()
+    action = {"raise": "raise", "lower": "cut", "reduce": "cut"}.get(verb, "hold")
+    lo, up = _frac(m.group(2)), _frac(m.group(3))
+    if not (0 <= lo < up <= 25):
+        return None
+    return {"action": action, "lower": lo, "upper": up}
+
+
+async def fomc_latest() -> dict | None:
+    """Latest FOMC statement: {date (decision day, ET), effective, action, lower, upper, url}."""
+    import re
+    from email.utils import parsedate_to_datetime
+    from zoneinfo import ZoneInfo
+    xml = await core.http_get(FOMC_FEED, provider_name="fomc", timeout=20)
+    for item in re.findall(r"<item>(.*?)</item>", xml, re.S):
+        title = re.search(r"<title>(.*?)</title>", item, re.S)
+        if not title or "FOMC statement" not in title.group(1):
+            continue
+        link = re.search(r"<link>\s*(?:<!\[CDATA\[)?\s*(\S+?)\s*(?:\]\]>)?\s*</link>", item, re.S)
+        pub = re.search(r"<pubDate>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</pubDate>", item, re.S)
+        if not link or not pub:
+            continue
+        url = link.group(1)
+        if not url.startswith("https://www.federalreserve.gov/"):
+            continue
+        d = parsedate_to_datetime(pub.group(1).strip()).astimezone(ZoneInfo("America/New_York")).date()
+        html = await core.http_get(url, provider_name="fomc", timeout=20)
+        dec = parse_fomc_statement(html)
+        if not dec:
+            raise core.ProviderError("FOMC statement found but the target range could not be read")
+        # FOMC rate changes take effect the day after the decision (Implementation Note).
+        eff = d + timedelta(days=1) if dec["action"] != "hold" else d
+        return {"date": d.isoformat(), "effective": eff.isoformat(), "url": url, **dec}
+    return None

@@ -697,7 +697,7 @@ async def analytics() -> dict:
         out["real_prices"] = {"base": cpi[-1][0][:7], "series": real}
         out["regime"] = await regime()
         return out
-    e = await core.cached("rs:analytics", 900, build, persist=True)
+    e = await core.cached("rs:analytics", 300, build, persist=True)
     return core.envelope(e)
 
 

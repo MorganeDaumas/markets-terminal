@@ -348,9 +348,11 @@ function CompareBase100() {
   const [add, setAdd] = useState('')
   useEffect(() => {
     let alive = true
-    Promise.all(syms.map((s) => api<any>(`/quant/asset?symbol=${encodeURIComponent(s)}&range=${rng}`).then((r) => [s, r.data] as const).catch(() => [s, null] as const)))
+    const load = () => Promise.all(syms.map((s) => api<any>(`/quant/asset?symbol=${encodeURIComponent(s)}&range=${rng}`).then((r) => [s, r.data] as const).catch(() => [s, null] as const)))
       .then((x) => alive && setRes(Object.fromEntries(x)))
-    return () => { alive = false }
+    load()
+    const id = setInterval(() => document.visibilityState === 'visible' && load(), 20000)
+    return () => { alive = false; clearInterval(id) }
   }, [syms.join('|'), rng])
   const rows = useMemo(() => syms.filter((s) => res[s]).map((s, i) => {
     const d = res[s]

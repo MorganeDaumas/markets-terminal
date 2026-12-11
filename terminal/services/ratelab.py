@@ -258,7 +258,7 @@ async def global_rates() -> dict:
         out["curves"] = curves
         out["ts"] = time.time()
         return out
-    e = await core.cached("rl:global", 3 * 3600, build, persist=True)
+    e = await core.cached("rl:global", 1800, build, persist=True)
     return core.envelope(e)
 
 
@@ -317,7 +317,7 @@ async def us_curve_detail() -> dict:
         return {"snapshots": snaps, "deformation": deform, "cards": cards, "as_of": last,
                 "spreads": {k: [x for x in v if x[0] >= (ld - timedelta(days=365 * 3)).isoformat()] for k, v in sp.items()},
                 "source": "FRED – US Treasury constant-maturity yields (H.15), published with a one-day lag"}
-    e = await core.cached("rl:uscurve", 3 * 3600, build, persist=True)
+    e = await core.cached("rl:uscurve", 1800, build, persist=True)
     return core.envelope(e)
 
 
@@ -351,7 +351,7 @@ async def fred_table() -> dict:
         except Exception:  # noqa: BLE001
             pass
         return {"rows": rows, "decomposition": decomp}
-    e = await core.cached("rl:fredtable", 3 * 3600, build, persist=True)
+    e = await core.cached("rl:fredtable", 1800, build, persist=True)
     return core.envelope(e)
 
 
@@ -440,5 +440,5 @@ async def credit_vol() -> dict:
             out["lines"].append(line_stats(o["name"] + " (bp)", sid, o["points"]))
         out["ts"] = time.time()
         return out
-    e = await core.cached("rl:creditvol", 1800, build, persist=True)
+    e = await core.cached("rl:creditvol", 900, build, persist=True)
     return core.envelope(e)

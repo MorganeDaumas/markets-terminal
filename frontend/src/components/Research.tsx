@@ -18,8 +18,10 @@ export function useFetch<T>(path: string | null) {
     let alive = true
     setData(null)
     setErr(null)
-    api<T>(path).then((d) => alive && setData(d)).catch((e) => alive && setErr(e.message))
-    return () => { alive = false }
+    const load = () => api<T>(path).then((d) => { if (alive) { setData(d); setErr(null) } }).catch((e) => alive && setErr(e.message))
+    load()
+    const id = setInterval(() => document.visibilityState === 'visible' && load(), 20000)
+    return () => { alive = false; clearInterval(id) }
   }, [path])
   return { data, err }
 }

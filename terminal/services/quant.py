@@ -111,7 +111,7 @@ async def asset(sym: str, rng: str = "1y") -> dict:
                           "max_dd": min(dd), "sharpe": (mu * 100 / vol) if vol and mu is not None else None, "rsi14": _rsi(c[-150:]),
                           "as_of": s[-1][0], "is_yield": is_y},
                 "source": "Yahoo Finance (daily closes)"}
-    e = await core.cached(f"q:asset:{sym}:{rng}", 900, build)
+    e = await core.cached(f"q:asset:{sym}:{rng}", 300, build)
     return core.envelope(e)
 
 
@@ -681,7 +681,7 @@ async def screener() -> dict:
             r["signals"] = sig
             rows.append(r)
         return {"rows": rows, "ts": time.time()}
-    e = await core.cached("q:screener", 900, build, persist=True)
+    e = await core.cached("q:screener", 300, build, persist=True)
     return core.envelope(e)
 
 
@@ -801,5 +801,5 @@ async def trade_ideas() -> dict:
         return {"ideas": ideas, "ts": time.time(),
                 "method": "Each rule is evaluated on the last 12 years of daily data: success = the move over the stated horizon went "
                           "in the idea's direction. The base rate is the same statistic on all days. Educational, not a recommendation."}
-    e = await core.cached("q:ideas", 3600, build, persist=True)
+    e = await core.cached("q:ideas", 900, build, persist=True)
     return core.envelope(e)

@@ -80,6 +80,25 @@ async def _warmup():
 
 
 app = FastAPI(title="Markets Terminal", version="1.0", lifespan=lifespan)
+class NoStore:
+    """Mark every /api response as non-cacheable so a page reload always gets fresh data."""
+    def __init__(self, app_):
+        self.app = app_
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_(msg):
+            if msg["type"] == "http.response.start":
+                hdrs = [(k, v) for k, v in msg.get("headers", []) if k.lower() != b"cache-control"]
+                hdrs.append((b"cache-control", b"no-store, max-age=0"))
+                msg = {**msg, "headers": hdrs}
+            await send(msg)
+        return await self.app(scope, receive, send_)
+
+
+app.add_middleware(NoStore)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -144,7 +163,7 @@ def _pub(syms: list[str]) -> list[dict]:
 @app.get("/api/overview")
 async def overview():
     idx_syms = [s for _, s, *_ in U.INDICES]
-    await store.ensure(U.OVERVIEW_SNAPSHOT + idx_syms, max_age=90)
+    await store.ensure(U.OVERVIEW_SNAPSHOT + idx_syms, max_age=40)
     allq = store.q
     idx = [q for q in _pub(idx_syms) if q["symbol"] != "^VIX" and q.get("change_pct") is not None
            and not q.get("proxy_note")]
@@ -173,7 +192,7 @@ async def overview():
 @app.get("/api/indices")
 async def indices():
     syms = [s for _, s, *_ in U.INDICES] + [s for s, *_ in U.FUTURES]
-    await store.ensure(syms, max_age=90)
+    await store.ensure(syms, max_age=40)
     groups = {}
     for region, s, name, short, cc in U.INDICES:
         q = store.public(s)
@@ -200,7 +219,7 @@ def _usd_mcap(q: dict | None) -> float | None:
 @app.get("/api/stocks")
 async def stocks():
     syms = [s for s, *_ in U.STOCKS]
-    await store.ensure(syms + list({v[0] for v in U.FX_TO_USD.values()}), max_age=180)
+    await store.ensure(syms + list({v[0] for v in U.FX_TO_USD.values()}), max_age=40)
     rows = []
     for s, name, sector, region in U.STOCKS:
         q = store.public(s)
@@ -281,7 +300,7 @@ async def fx_strength(period: str = "1d"):
 @app.get("/api/commodities")
 async def commodities():
     syms = [s for s, *_ in U.COMMODITIES]
-    await store.ensure(syms, max_age=90)
+    await store.ensure(syms, max_age=40)
 
     async def monthly():
         r = await fred.observations([m[0] for m in U.MONTHLY_COMMODITIES], start="2015-01-01")
@@ -299,7 +318,7 @@ async def commodities():
                         "note": "No reliable free lithium price feed exists (Fastmarkets, Benchmark Mineral "
                                 "Intelligence and CME lithium hydroxide futures data are licensed). "
                                 "Global X Lithium & Battery Tech ETF (LIT) is shown as an equity proxy only.",
-                        "proxy": (await store.ensure(["LIT"], max_age=300)).get("LIT") and store.public("LIT")}}
+                        "proxy": (await store.ensure(["LIT"], max_age=40)).get("LIT") and store.public("LIT")}}
 
 
 @app.get("/api/crypto")
@@ -317,7 +336,7 @@ async def crypto():
 @app.get("/api/vol")
 async def vol():
     syms = [s for s, *_ in U.VOL]
-    await store.ensure(syms + ["^GSPC", "^STOXX50E"], max_age=90)
+    await store.ensure(syms + ["^GSPC", "^STOXX50E"], max_age=40)
     term = []
     for s, days in U.VIX_TERM:
         q = store.public(s)
@@ -536,7 +555,7 @@ async def history(symbol: str, range_: str = Query("1y", alias="range"), prepost
         interval = "1d"
     if daily and range_ in ("5y", "10y", "max"):
         interval = "1d" if range_ == "5y" else "1wk"
-    ttl = 30 if interval in ("1m", "5m") else 120 if interval in ("15m", "60m") else 900
+    ttl = 20 if interval in ("1m", "2m", "5m") else 60 if interval in ("15m", "30m", "60m", "90m") else 300
     e = await core.cached(f"chart:{symbol}:{range_}:{prepost}:{interval}", ttl,
                           lambda: yahoo.chart(symbol, rng, interval, prepost=prepost))
     if e.value is None:

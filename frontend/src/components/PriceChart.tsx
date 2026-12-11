@@ -75,13 +75,14 @@ export function PriceChart({ symbol, height = 380, defaultRange = '1y', compact 
       .then((d) => alive && setData(d))
       .catch((e) => alive && setErr(e.message))
       .finally(() => alive && setLoading(false))
-    const intraday = ['intraday', '1d'].includes(range)
-    const id = intraday ? setInterval(() => {
+    // refresh every 20 s on every range (the latest bar keeps moving during the session)
+    const id = setInterval(() => {
+      if (document.visibilityState !== 'visible') return
       api<Hist>(`/history?symbol=${encodeURIComponent(symbol)}&range=${range}`).then((d) => alive && setData(d)).catch(() => {})
-    }, 60000) : undefined
+    }, 20000)
     return () => {
       alive = false
-      if (id) clearInterval(id)
+      clearInterval(id)
     }
   }, [symbol, range])
 

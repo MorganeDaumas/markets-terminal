@@ -42,8 +42,8 @@ FRED_API_KEY = env("FRED_API_KEY")            # unlocks ALFRED vintages + FRED r
 COINGECKO_API_KEY = env("COINGECKO_API_KEY")  # free "Demo" key: 100 req/min instead of ~5
 
 # Refresh cadence (seconds) for the background refresher.
-QUOTE_REFRESH_SEC = int(env("MT_QUOTE_REFRESH_SEC", "30"))
-STOCK_REFRESH_SEC = int(env("MT_STOCK_REFRESH_SEC", "60"))
+QUOTE_REFRESH_SEC = int(env("MT_QUOTE_REFRESH_SEC", "15"))
+STOCK_REFRESH_SEC = int(env("MT_STOCK_REFRESH_SEC", "30"))
 ENABLE_STREAMING = env("MT_ENABLE_STREAMING", "1") == "1"
 
 DB_PATH = DATA_DIR / "terminal.sqlite3"

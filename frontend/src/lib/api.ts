@@ -8,6 +8,7 @@ export class ApiError extends Error {
 
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path.startsWith('/api') ? path.slice(1) : `api${path}`, {
+    cache: 'no-store',
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
   })

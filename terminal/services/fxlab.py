@@ -61,7 +61,7 @@ async def _intraday(p: str, rng: str, interval: str) -> list[tuple[float, float]
     async def fetch():
         d = await yahoo.chart(_sym(p), rng, interval)
         return [(c["t"], c["c"]) for c in d["candles"] if c["c"]]
-    e = await core.cached(f"fx:ia:{p}:{rng}:{interval}", 300 if rng in ("1d", "5d") else 1200, fetch)
+    e = await core.cached(f"fx:ia:{p}:{rng}:{interval}", 120 if rng in ("1d", "5d") else 900, fetch)
     if e.value is None:
         raise core.ProviderError(e.error or f"No intraday data for {p}")
     return e.value
@@ -181,7 +181,7 @@ async def strength(h: str = "1m") -> dict:
                 "norm": {c: ([round(s[i], 4) if s[i] is not None else None for i in idx] if s else None) for c, s in res["norm"].items()},
                 "table": table, "pairs_available": len(px), "method": METHOD, "source": "Yahoo Finance FX quotes (28 G8 crosses)",
                 "as_of": times[-1], "ts": time.time()}
-    e = await core.cached(f"fx:strength:{h}", 240 if h in ("intraday", "1d") else 1200, build)
+    e = await core.cached(f"fx:strength:{h}", 60 if h in ("intraday", "1d") else 600, build)
     return core.envelope(e)
 
 
@@ -361,5 +361,5 @@ async def overview(h: str = "1m") -> dict:
                                "share of the last year's days with an equally strong differential that were followed by a 10-day "
                                "move in the same direction (shown only with ≥15 occurrences), versus the unconditional rate. "
                                "Analytical signals, not recommendations.")}
-    e = await core.cached(f"fx:overview:{h}", 1800, build, persist=True)
+    e = await core.cached(f"fx:overview:{h}", 600, build, persist=True)
     return core.envelope(e)

@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from .. import core
+from ..providers import official as O
 from . import rates
 
 # Official meeting calendars (decision days). Sources checked 1 Dec 2026:
@@ -124,7 +126,45 @@ async def overview() -> dict:
                     row["market_rate"] = {"rate": live[code]["rate"], "date": live[code]["date"], "label": live[code]["label"]}
                 row.update({k: v for k, v in ref.items()})
                 row["data_status"] = f"Verified reference (as of {ref['verified']}) – no free real-time API"
+        if code == "FED":
+            await _apply_fomc(row)
         row["error"] = errors.get(code)
         row["next_meeting"] = next((m for m in meetings if m["bank"] == code), None)
         out.append(row)
     return {"banks": out, "meetings": meetings, "fetched_at": pr.get("fetched_at"), "stale": pr.get("stale")}
+
+
+async def fomc_statement() -> dict | None:
+    """Latest official FOMC decision, re-checked every 2 minutes (None if unreachable)."""
+    e = await core.cached("fomc:latest", 120, O.fomc_latest, persist=True)
+    return e.value
+
+
+async def _apply_fomc(row: dict) -> None:
+    """FRED publishes the new Fed target range a day or more after a decision; when the official
+    FOMC statement is newer than FRED's last observation, show the statement's range instead."""
+    try:
+        st = await fomc_statement()
+    except Exception:
+        st = None
+    if not st:
+        return
+    outcome = {"raise": "Raised", "cut": "Cut", "hold": "Held"}[st["action"]]
+    row["last_decision"] = {"date": st["date"], "url": st["url"],
+                            "outcome": f"{outcome} target range to {st['lower']:.2f}–{st['upper']:.2f}% (FOMC statement)"
+                            if st["action"] != "hold" else
+                            f"Held target range at {st['lower']:.2f}–{st['upper']:.2f}% (FOMC statement)"}
+    cur_up, cur_lo, fred_date = row.get("rate"), row.get("lower"), row.get("date") or ""
+    same = (cur_up is not None and abs(cur_up - st["upper"]) < 1e-9
+            and cur_lo is not None and abs(cur_lo - st["lower"]) < 1e-9)
+    if same or st["effective"] <= fred_date:
+        return  # FRED already reflects the latest decision
+    row["rate"], row["lower"], row["date"] = st["upper"], st["lower"], st["effective"]
+    if cur_up is not None:
+        row["last_change"] = {"date": st["effective"], "from": cur_up, "to": st["upper"],
+                              "bp": round((st["upper"] - cur_up) * 100)}
+    series = [list(x) for x in (row.get("series") or []) if x[0] < st["effective"]]
+    series.append([st["effective"], st["upper"]])
+    row["series"] = series
+    row["data_status"] = "Official FOMC statement (FRED update pending)"
+    row["source"] = f"FOMC statement of {st['date']} (federalreserve.gov); FRED DFEDTARU/DFEDTARL not yet updated"

@@ -63,7 +63,7 @@ async def us_curve() -> dict:
                 by.setdefault(round(t, 4), []).append((r["date"], v))
         return {"snapshots": _curve_snapshots(by),
                 "series": {str(t): s[-300:] for t, s in by.items() if t in (2, 5, 10, 30, 0.25)}}
-    e = await core.cached("curve:US", 3600, fetch, persist=True)
+    e = await core.cached("curve:US", 900, fetch, persist=True)
     return core.envelope(e, country="US", name="US Treasury par yield curve",
                          source="U.S. Department of the Treasury – Daily Par Yield Curve Rates",
                          source_url="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics",
@@ -78,7 +78,7 @@ async def de_curve() -> dict:
         by = await O.bundesbank_curve(start)
         return {"snapshots": _curve_snapshots({float(k): v for k, v in by.items()}),
                 "series": {str(k): v[-300:] for k, v in by.items() if k in (2, 5, 10, 30)}}
-    e = await core.cached("curve:DE", 3600, fetch, persist=True)
+    e = await core.cached("curve:DE", 900, fetch, persist=True)
     return core.envelope(e, country="DE", name="German Federal securities (Bund) yield curve",
                          source="Deutsche Bundesbank – yields derived from the term structure (listed Federal securities)",
                          source_url="https://www.bundesbank.de/en/statistics/money-and-capital-markets/interest-rates-and-yields",
@@ -97,7 +97,7 @@ async def uk_curve() -> dict:
         return {"snapshots": _curve_snapshots(by),
                 "series": {"5": by[5.0][-300:], "10": by[10.0][-300:], "20": by[20.0][-300:]},
                 "bank_rate": res.get("IUDBEDR", [])[-400:], "sonia": res.get("IUDSOIA", [])[-60:]}
-    e = await core.cached("curve:GB", 3600, fetch, persist=True)
+    e = await core.cached("curve:GB", 900, fetch, persist=True)
     return core.envelope(e, country="GB", name="UK gilt nominal par yields (5Y / 10Y / 20Y)",
                          source="Bank of England – Statistical Interactive Database (IUDSNPY, IUDMNPY, IUDLNPY)",
                          source_url="https://www.bankofengland.co.uk/statistics/yield-curves",
@@ -124,7 +124,7 @@ async def ea_curve(kind: str = "A") -> dict:
                 by[float(ECB_TENORS[code])] = s
         return {"snapshots": _curve_snapshots(by),
                 "series": {str(int(t) if t >= 1 else t): s[-300:] for t, s in by.items() if t in (2, 10)}}
-    e = await core.cached(f"curve:EA{kind}", 3600 * 3, fetch, persist=True)
+    e = await core.cached(f"curve:EA{kind}", 1800, fetch, persist=True)
     nm = "Euro area AAA government yield curve" if kind == "A" else "Euro area all-issuer government yield curve"
     return core.envelope(e, country="EA", name=nm,
                          source="ECB Data Portal – YC dataset (Svensson spot rates)",
@@ -178,7 +178,7 @@ async def credit() -> dict:
                         "chg_1m_bp": (last[1] - m1[1]) * 100 if m1 else None,
                         "series": s[-520:]})
         return out
-    e = await core.cached("credit", 3 * 3600, fetch, persist=True)
+    e = await core.cached("credit", 1800, fetch, persist=True)
     return core.envelope(e, source="ICE BofA option-adjusted spreads via FRED", unit="%",
                          source_url="https://fred.stlouisfed.org/categories/32348", frequency="Daily (1-day lag)",
                          status="End-of-day")
@@ -259,7 +259,7 @@ async def policy_rates() -> dict:
         except core.ProviderError as e:
             errors["BOJ"] = str(e)
         return {"rates": out, "errors": errors}
-    e = await core.cached("policy_rates:v2", 3 * 3600, fetch, persist=True)
+    e = await core.cached("policy_rates:v2", 600, fetch, persist=True)
     return core.envelope(e, frequency="Daily / on decision", status="Official")
 
 
